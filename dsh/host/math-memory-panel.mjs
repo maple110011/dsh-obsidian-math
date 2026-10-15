@@ -221,7 +221,154 @@ function sessionsRoot() {
   return join(process.env.DSH_HOME ?? join(homedir(), ".dsh"), "sessions");
 }
 
+// A route that answers a non-200 keeps the status with its envelope; everything else is a plain
+// `{ ok, … }` and answers 200. Declared BEFORE the table: the table's handlers close over them.
+const badRequest = (error) => ({ __status: 400, __envelope: fail(error) });
+const forbidden = (error) => ({ __status: 403, __envelope: fail(error) });
+
+/**
+ * Every route this panel serves, as DATA — the runtime authority for "which paths exist".
+ *
+ * WHY IT IS DATA (2026-10-15, coupling assessment §3 C2 / §4 P2). This used to be an
+ * `if (method === … && pathname === …) return …` chain, i.e. a second hand-written statement of the
+ * route set — the first one being `PANEL_ROUTES` in `dsh/preset/profile-contract.mjs`. The gate
+ * `check-profile-contract.mjs` could only compare the two with a regex over this file's source, so
+ * nobody could tell whether the contract was the authority or just a pinned copy. It was the copy:
+ * `PANEL_ROUTES` had zero runtime readers.
+ *
+ * Now the panel is the authority for the PATH STRINGS and the gate reads this export, so the two
+ * cannot disagree silently. `check-profile-contract.mjs` asserts the contract's list equals the keys
+ * of this table.
+ *
+ * ORDER IS LOAD-BEARING — the same order the if-chain had:
+ *   · `root: false` routes are served BEFORE the root-confirmation gate below. `/workspaces` serves
+ *     the registry, not the vault, and the client half fetches it WITHOUT a `root`; requiring one
+ *     answered 400 and left the workspace dropdown permanently empty.
+ *   · every other route requires a resolved root and is gated.
+ * The single `root: false` entry must therefore stay FIRST; the runtime assertion below enforces
+ * that shape so a future edit cannot silently move the gate.
+ *
+ * `handler({ root, url, body })` returns the envelope `{ ok, … }`; the dispatcher serializes it.
+ * A route that must answer a non-200 status returns `{ __status, __envelope }` instead (see
+ * `/feedback`: bad `rel`/`action` is a 400, and a failing `applyFeedback` is a 400 too).
+ */
+export const PANEL_ROUTE_TABLE = {
+  "/memory-panel/workspaces": {
+    methods: ["GET"],
+    root: false,
+    handler: ({ ctx }) => ok({
+      workspaces: (ctx.workspaceRegistry?.list?.() ?? []).map((w) => ({ id: w.id, path: w.path, title: w.title }))
+    })
+  },
+  "/memory-panel/state": {
+    methods: ["GET"],
+    root: true,
+    handler: ({ root, url }) => ok({ state: collectMemoryState(root, url.searchParams.get("q") ?? "", parseHookFrontmatter) })
+  },
+  "/memory-panel/feedback": {
+    methods: ["POST"],
+    root: true,
+    handler: ({ root, body }) => {
+      if (typeof body.rel !== "string" || typeof body.action !== "string") return badRequest("rel/action required");
+      const target = join(root, body.rel);
+      if (!pathInside(root, target)) return forbidden("outside root");
+      return ok(applyFeedback(target, body.action, root));
+    }
+  },
+  "/memory-panel/archive": {
+    methods: ["POST"],
+    root: true,
+    handler: ({ root, body }) => {
+      if (typeof body.rel !== "string") return badRequest("rel required");
+      const parts = body.rel.split("/").filter(Boolean);
+      // archiveMemoryFile re-validates the source (memory tree, .md, regular
+      // file) and throws otherwise; the throw surfaces as a 500 below.
+      return ok({ archived: archiveMemoryFile(root, parts) });
+    }
+  },
+  "/memory-panel/capture-policy": {
+    methods: ["POST"],
+    root: true,
+    handler: ({ root, body }) => {
+      if (typeof body.field !== "string" || typeof body.mode !== "string") return badRequest("field/mode required");
+      // `field` reaches setTopField's `new RegExp("^" + field + ":")`, so a
+      // metacharacter or an embedded newline can rewrite unrelated lines.
+      if (!/^[A-Za-z_][A-Za-z0-9_-]{0,63}$/.test(body.field)) return badRequest("invalid field");
+      if (!/^[a-z]{2,16}$/.test(body.mode)) return badRequest("invalid mode");
+      setCapturePolicyMode(root, body.field, body.mode, CAPTURE_POLICY_FALLBACK);
+      return ok({});
+    }
+  },
+  "/memory-panel/archive-episodes": {
+    methods: ["POST"],
+    root: true,
+    handler: ({ root, body }) => ok(archiveOldEpisodes(root, Number.isFinite(body.maxDays) ? body.maxDays : 90))
+  },
+  // One path, two methods: GET reports the capture state, POST runs a capture pass.
+  "/memory-panel/session-capture": {
+    methods: ["GET", "POST"],
+    root: true,
+    handler: ({ root, method }) => (method === "GET"
+      ? (() => {
+          const state = readCaptureState(root);
+          return ok({
+            count: countUncapturedSessions(root, sessionsRoot()),
+            captured: Object.keys(state.sessions ?? {}).length,
+            enabled: readSessionCaptureEnabled(root)
+          });
+        })()
+      : ok(runSessionCapture(root, sessionsRoot(), readCaptureState(root))))
+  },
+  "/memory-panel/session-capture-toggle": {
+    methods: ["POST"],
+    root: true,
+    handler: ({ root, body }) => {
+      if (typeof body.enabled !== "boolean") return badRequest("enabled required");
+      setSessionCapture(root, body.enabled, configScaffold());
+      return ok({ enabled: body.enabled });
+    }
+  },
+  // D2 (2026-09-26): the Obsidian settings page used to write these IN PROCESS. Writes now go
+  // through the same guarded routes the panel uses (loopback + Origin + token + the server-anchored
+  // `root` above), so there is one write path with one trust boundary instead of two.
+  //
+  // `field` is NOT interpolated and not trusted: `setMemoryConfigFlag` matches it against an
+  // allowlist before it can reach `setTopField`'s RegExp, and a refusal becomes a 400.
+  "/memory-panel/config-flag": {
+    methods: ["POST"],
+    root: true,
+    handler: ({ root, body }) => {
+      if (typeof body.field !== "string" || typeof body.enabled !== "boolean") return badRequest("field/enabled required");
+      try {
+        setMemoryConfigFlag(root, body.field, body.enabled, configScaffold());
+      } catch (error) {
+        return badRequest(String(error?.message ?? error));
+      }
+      return ok({ field: body.field, enabled: body.enabled });
+    }
+  },
+  "/memory-panel/injection-budget": {
+    methods: ["POST"],
+    root: true,
+    handler: ({ root, body }) => {
+      if (typeof body.tier !== "string") return badRequest("tier required");
+      if (!["compact", "standard", "rich"].includes(body.tier)) return badRequest("invalid tier");
+      setMemoryBudget(root, body.tier, configScaffold());
+      return ok({ tier: body.tier });
+    }
+  }
+};
+
 export function apply(ctx) {
+  const noRootRoutes = Object.entries(PANEL_ROUTE_TABLE).filter(([, spec]) => spec.root === false);
+  // The root-confirmation gate is the trust boundary: it must run after the registry route and
+  // before every vault route. Assert the shape instead of trusting future edits (the same class of
+  // slip as a `root` fallback to the caller-supplied value, which this repo has a trap for).
+  if (noRootRoutes.length !== 1 || Object.values(PANEL_ROUTE_TABLE)[0].root !== false) {
+    throw new Error("math-memory-panel: PANEL_ROUTE_TABLE must declare exactly one `root: false` route, first");
+  }
+  const noRootPath = noRootRoutes[0][0];
+
   const handler = async (req, res) => {
     if (!loopbackOnly(req)) return json(res, fail("forbidden: loopback-only"), 403);
     if (!originAllowed(req)) return json(res, fail("forbidden: cross-origin"), 403);
@@ -238,77 +385,17 @@ export function apply(ctx) {
       // Listed BEFORE the root gate: it serves the registry, not the vault, and
       // the client panel fetches it with no `root` — requiring one here answered
       // 400 and left the workspace dropdown permanently empty.
-      if (req.method === "GET" && pathname === "/memory-panel/workspaces") {
-        const workspaces = (ctx.workspaceRegistry?.list?.() ?? []).map((w) => ({
-          id: w.id, path: w.path, title: w.title
-        }));
-        return json(res, ok({ workspaces }));
+      if (req.method === "GET" && pathname === noRootPath) {
+        return json(res, PANEL_ROUTE_TABLE[noRootPath].handler({ ctx, root, url, body, method: req.method }));
       }
       if (root === "") {
         return json(res, fail(requestedRoot === undefined || requestedRoot === null ? "missing root" : "root not allowed"), requestedRoot === undefined || requestedRoot === null ? 400 : 403);
       }
-      if (req.method === "GET" && pathname === "/memory-panel/state") {
-        const state = collectMemoryState(root, url.searchParams.get("q") ?? "", parseHookFrontmatter);
-        return json(res, ok({ state }));
-      }
-      if (req.method === "POST" && pathname === "/memory-panel/feedback") {
-        if (typeof body.rel !== "string" || typeof body.action !== "string") return json(res, fail("rel/action required"), 400);
-        const target = join(root, body.rel);
-        if (!pathInside(root, target)) return json(res, fail("outside root"), 403);
-        return json(res, ok(applyFeedback(target, body.action, root)));
-      }
-      if (req.method === "POST" && pathname === "/memory-panel/archive") {
-        if (typeof body.rel !== "string") return json(res, fail("rel required"), 400);
-        const parts = body.rel.split("/").filter(Boolean);
-        // archiveMemoryFile re-validates the source (memory tree, .md, regular
-        // file) and throws otherwise; the throw surfaces as a 500 below.
-        return json(res, ok({ archived: archiveMemoryFile(root, parts) }));
-      }
-      if (req.method === "POST" && pathname === "/memory-panel/capture-policy") {
-        if (typeof body.field !== "string" || typeof body.mode !== "string") return json(res, fail("field/mode required"), 400);
-        // `field` reaches setTopField's `new RegExp("^" + field + ":")`, so a
-        // metacharacter or an embedded newline can rewrite unrelated lines.
-        if (!/^[A-Za-z_][A-Za-z0-9_-]{0,63}$/.test(body.field)) return json(res, fail("invalid field"), 400);
-        if (!/^[a-z]{2,16}$/.test(body.mode)) return json(res, fail("invalid mode"), 400);
-        setCapturePolicyMode(root, body.field, body.mode, CAPTURE_POLICY_FALLBACK);
-        return json(res, ok({}));
-      }
-      if (req.method === "POST" && pathname === "/memory-panel/archive-episodes") {
-        return json(res, ok(archiveOldEpisodes(root, Number.isFinite(body.maxDays) ? body.maxDays : 90)));
-      }
-      if (req.method === "GET" && pathname === "/memory-panel/session-capture") {
-        const count = countUncapturedSessions(root, sessionsRoot());
-        const state = readCaptureState(root);
-        return json(res, ok({ count, captured: Object.keys(state.sessions ?? {}).length, enabled: readSessionCaptureEnabled(root) }));
-      }
-      if (req.method === "POST" && pathname === "/memory-panel/session-capture") {
-        return json(res, ok(runSessionCapture(root, sessionsRoot(), readCaptureState(root))));
-      }
-      if (req.method === "POST" && pathname === "/memory-panel/session-capture-toggle") {
-        if (typeof body.enabled !== "boolean") return json(res, fail("enabled required"), 400);
-        setSessionCapture(root, body.enabled, configScaffold());
-        return json(res, ok({ enabled: body.enabled }));
-      }
-      // D2 (2026-09-26): the Obsidian settings page used to write these IN PROCESS. Writes now go
-      // through the same guarded routes the panel uses (loopback + Origin + token + the server-anchored
-      // `root` above), so there is one write path with one trust boundary instead of two.
-      //
-      // `field` is NOT interpolated and not trusted: `setMemoryConfigFlag` matches it against an
-      // allowlist before it can reach `setTopField`'s RegExp, and a refusal becomes a 400.
-      if (req.method === "POST" && pathname === "/memory-panel/config-flag") {
-        if (typeof body.field !== "string" || typeof body.enabled !== "boolean") return json(res, fail("field/enabled required"), 400);
-        try {
-          setMemoryConfigFlag(root, body.field, body.enabled, configScaffold());
-        } catch (error) {
-          return json(res, fail(String(error?.message ?? error)), 400);
-        }
-        return json(res, ok({ field: body.field, enabled: body.enabled }));
-      }
-      if (req.method === "POST" && pathname === "/memory-panel/injection-budget") {
-        if (typeof body.tier !== "string") return json(res, fail("tier required"), 400);
-        if (!["compact", "standard", "rich"].includes(body.tier)) return json(res, fail("invalid tier"), 400);
-        setMemoryBudget(root, body.tier, configScaffold());
-        return json(res, ok({ tier: body.tier }));
+      const spec = PANEL_ROUTE_TABLE[pathname];
+      if (spec !== undefined && spec.methods.includes(req.method)) {
+        const envelope = spec.handler({ ctx, root, url, body, method: req.method });
+        if (envelope?.__status !== undefined) return json(res, envelope.__envelope, envelope.__status);
+        return json(res, envelope);
       }
       return json(res, fail("not found"), 404);
     } catch (error) {

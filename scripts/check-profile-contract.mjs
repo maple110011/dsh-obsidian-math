@@ -90,14 +90,30 @@ check('PINNED-3 契约里的行 id 都在三个 patch 层里真实出现',
 check('PINNED-3b 三个 patch 层里没有"自家但没在契约里声明"的行 id',
   undeclaredRows.length === 0, `undeclared=${undeclaredRows.join(',') || '-'}`);
 
-// ── PINNED-4: the panel routes ──────────────────────────────────────────────
-const panelSource = read('dsh/host/math-memory-panel.mjs');
-const servedRoutes = [...new Set([...panelSource.matchAll(/pathname === ["'](\/memory-panel\/[^"']+)["']/g)].map((m) => m[1]))];
-const missingRoutes = PANEL_ROUTES.filter((route) => !servedRoutes.includes(route));
-const undeclaredRoutes = servedRoutes.filter((route) => !PANEL_ROUTES.includes(route));
-check('PINNED-4 契约里的路由与面板实际服务的路径互为子集（两侧都不许有多的）',
+// ── READ-3: the panel routes now come FROM the panel's own table ─────────────
+//
+// Until 2026-10-15 this was PINNED-4: a regex over the panel's `if (method === … && pathname === …)`
+// chain. That made the contract a pinned COPY of a hand-written chain — it had zero runtime readers,
+// so "改了契约就生效" was false and the assessment (§3 C2) called it a contract illusion. The chain
+// is now a data table (`PANEL_ROUTE_TABLE`, exported by the panel), the dispatcher iterates it, and
+// this assertion reads it. Adding a route to one side and not the other is now impossible: the
+// contract must list exactly the table's keys.
+const { PANEL_ROUTE_TABLE } = await import('../dsh/host/math-memory-panel.mjs');
+const tableRoutes = Object.keys(PANEL_ROUTE_TABLE);
+const missingRoutes = PANEL_ROUTES.filter((route) => !tableRoutes.includes(route));
+const undeclaredRoutes = tableRoutes.filter((route) => !PANEL_ROUTES.includes(route));
+check('READ-3 契约里的路由 = 面板 PANEL_ROUTE_TABLE 的键（两侧都不许有多的）',
   missingRoutes.length === 0 && undeclaredRoutes.length === 0,
-  `missing=${missingRoutes.join(',') || '-'} undeclared=${undeclaredRoutes.join(',') || '-'}`);
+  `missing=${missingRoutes.join(',') || '-'} undeclared=${undeclaredRoutes.join(',') || '-'} table=${tableRoutes.length}`);
+// Each entry must declare methods and a handler, or the dispatcher would answer 404 for a path the
+// contract advertises — a silent route loss. `root` must be a boolean: the dispatcher reads it to
+// place the root-confirmation gate.
+const malformed = Object.entries(PANEL_ROUTE_TABLE)
+  .filter(([, spec]) => !Array.isArray(spec.methods) || spec.methods.length === 0 || typeof spec.handler !== 'function'
+    || (spec.root !== true && spec.root !== false))
+  .map(([path]) => path);
+check('READ-3b 每个路由条目都声明了 methods + handler + boolean root',
+  malformed.length === 0, malformed.join(',') || '-');
 
 // ── READ-2: the Obsidian bootstrap now READS the contract (build-time injection) ──────────────
 //
@@ -192,4 +208,4 @@ if (failed > 0) {
   console.error(`\nprofile-contract: ${failed} failed`);
   process.exit(1);
 }
-console.log(`profile-contract: ok (3 read + 7 pinned assertions; contract = dsh/preset/profile-contract.mjs)`);
+console.log(`profile-contract: ok (4 read + 6 pinned assertions; contract = dsh/preset/profile-contract.mjs)`);

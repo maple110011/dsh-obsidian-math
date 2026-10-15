@@ -2106,6 +2106,22 @@ const PROFILE_CONTRACT = JSON.parse("__PROFILE_CONTRACT_JSON__");
 const DIRECT_PROFILE_FILES = [...PROFILE_CONTRACT.presetBodyFiles, ...PROFILE_CONTRACT.profileScaffoldFiles]
   .filter((name, index, all) => all.indexOf(name) === index);
 
+/**
+ * Route paths come FROM the contract, never from a literal here.
+ *
+ * WHY (2026-10-15, coupling assessment §3 C2): the settings tab and the memory panel were the FOURTH
+ * hand-written copy of the route set (the panel's table / this file / the client half / the contract),
+ * and the only thing pinning them was `test-panel-routes.mjs` comparing this file's literals against
+ * itself — so changing the contract and the server together left this copy stale AND the gate green,
+ * and the settings page answered 404. Reading the injected contract makes a stale copy impossible;
+ * an unknown name throws at plugin load instead of writing to a path nobody serves.
+ */
+const panelRoute = (name) => {
+  const path = (PROFILE_CONTRACT.panelRoutes ?? []).find((route) => route.endsWith('/' + name));
+  if (typeof path !== 'string') throw new Error(`dsh 笔记助手：契约里没有路由 ${name}（profile-contract.mjs 与 main.js 不同步）`);
+  return path;
+};
+
 function readOwnerMarker(path) {
   try { return JSON.parse(readFileSync(path, 'utf8')); } catch { return null; }
 }
@@ -4065,7 +4081,7 @@ class DshObsidianSettingTab extends PluginSettingTab {
       .addToggle((toggle) => toggle
         .setValue(memoryFlags[field] !== 'false')
         .onChange(async (value) => {
-          await writeOrNotice('/memory-panel/config-flag',
+          await writeOrNotice(panelRoute('config-flag'),
             { root: this.plugin.app.vault.adapter.getBasePath(), field, enabled: value },
             `记忆设置：${field} → ${value ? '开' : '关'}`);
         }));
@@ -4101,7 +4117,7 @@ class DshObsidianSettingTab extends PluginSettingTab {
           .setValue(['auto', 'ask', 'off'].includes(captureMeta[key]) ? captureMeta[key] : fallback)
           .onChange(async (value) => {
             try {
-              await panelWrite('/memory-panel/capture-policy', { root: this.plugin.app.vault.adapter.getBasePath(), field: key, mode: value });
+              await panelWrite(panelRoute('capture-policy'), { root: this.plugin.app.vault.adapter.getBasePath(), field: key, mode: value });
               new Notice(`捕获策略已更新：${key} → ${value}`);
             } catch (error) {
               new Notice('更新捕获策略失败：' + String(error));
@@ -4133,7 +4149,7 @@ class DshObsidianSettingTab extends PluginSettingTab {
         .setValue(sessionCaptureOn)
         .onChange(async (value) => {
           try {
-            await panelWrite('/memory-panel/session-capture-toggle', { root: captureVaultRoot, enabled: value });
+            await panelWrite(panelRoute('session-capture-toggle'), { root: captureVaultRoot, enabled: value });
             new Notice(`自动保存对话已${value ? '开启' : '关闭'}`);
           } catch (error) {
             new Notice('更新自动保存对话失败：' + String(error));
@@ -4161,7 +4177,7 @@ class DshObsidianSettingTab extends PluginSettingTab {
         .setValue(budgetOn)
         .onChange(async (value) => {
           try {
-            await panelWrite('/memory-panel/injection-budget', { root: captureVaultRoot, tier: value });
+            await panelWrite(panelRoute('injection-budget'), { root: captureVaultRoot, tier: value });
             new Notice(`注入预算已设为 ${value}（下次启动生效）`);
           } catch (error) {
             new Notice('更新注入预算失败：' + String(error));

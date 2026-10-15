@@ -439,9 +439,30 @@ try {
   // D2 (2026-09-26): the settings tab's memory writes used to run IN PROCESS (`MEMORY_ADMIN.*`) — a
   // second write path with no token wall and no Origin check. These assertions are at the artifact
   // level because that block lives in the generated `main.js` and cannot be imported by a test.
-  check('artifact: the settings page writes through the guarded routes',
-    ["'/memory-panel/config-flag'", "'/memory-panel/capture-policy'", "'/memory-panel/session-capture-toggle'", "'/memory-panel/injection-budget'"]
-      .every((route) => built.includes(route)));
+  //
+  // 2026-10-15: the four paths are no longer literals in the plugin — they are looked up in the
+  // build-time-injected contract (`panelRoute('config-flag')`). Pinning the literals is what let this
+  // copy drift (it was compared against itself); now we pin the LOOKUP NAMES, and the values come
+  // from `PANEL_ROUTES` — which `check-profile-contract.mjs` holds equal to the panel's route table.
+  const derivedRoutes = [...built.matchAll(/panelRoute\('([a-z-]+)'\)/g)].map((m) => m[1]);
+  check('artifact: the settings page writes through the guarded routes, named from the contract',
+    ['config-flag', 'capture-policy', 'session-capture-toggle', 'injection-budget']
+      .every((name) => derivedRoutes.includes(name)), derivedRoutes.join(', ') || '(none derived)');
+  // The negative assertion must look at the CLIENT block only: `main.js` also embeds the contract
+  // module's own source (`PANEL_ROUTES = [...]`), where those same strings legitimately live.
+  const settingsBlock = (() => {
+    const from = built.indexOf('const panelWrite = async (path, body) => {');
+    const to = built.indexOf('const addFlagSetting');
+    return from >= 0 && to > from ? built.slice(from, to) : '';
+  })();
+  check('artifact: the settings write path is the one under test (block located)',
+    settingsBlock.length > 0, `${settingsBlock.length} chars`);
+  check('artifact: the settings page no longer hand-writes route paths',
+    settingsBlock.length > 0
+    && !settingsBlock.includes("'/memory-panel/config-flag'") && !settingsBlock.includes("'/memory-panel/capture-policy'")
+    && !settingsBlock.includes("'/memory-panel/session-capture-toggle'") && !settingsBlock.includes("'/memory-panel/injection-budget'"));
+  check('artifact: an unknown route name throws instead of posting to a path nobody serves',
+    /契约里没有路由/.test(built) && /PROFILE_CONTRACT\.panelRoutes/.test(built));
   check('artifact: no in-process MEMORY_ADMIN write wrapper is left in the plugin',
     !/MEMORY_ADMIN\.setCapturePolicyMode\(/.test(built)
     && !/MEMORY_ADMIN\.setSessionCapture\(/.test(built)

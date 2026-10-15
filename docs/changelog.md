@@ -3,6 +3,33 @@
 > **范围**：**整个仓库**，不只是记忆子系统（本文原名「记忆系统变更日志」、位于 `docs/memory/`，2026-09-11 提升到 `docs/changelog.md`——因为它的内容早已超出记忆子系统，而目录位置在说"这是记忆那摊事"）。
 > **与根 `CHANGELOG.md` 的分工**：根文件是**发布摘要**（每个版本面向用户「改了什么」）；本文是**维护者细账**（为什么这么改、排查过程、实测数字、被否决的方案）。**最新在上。**
 
+## 2026-10-15 · 面板路由与客户端写作路径不再各抄一份（**已实现**）
+
+**来源**：耦合度重测（[`docs/coupling-assessment-2026-10-15.md`](coupling-assessment-2026-10-15.md) §3 C2）把 `PANEL_ROUTES` 判为**契约幻觉**——`profile-contract.mjs` 里那两个字段（`panelRoutes` / `overlayRows`）**没有任何运行时读者**，真值仍在面板的 `if (method === … && pathname === …)` 链、三份 yml 和客户端字面量里；门禁只能拿正则**从源码里抠**这些字符串来比对，所以"改了契约就生效"是假的。
+
+**改了什么**
+
+1. **`dsh/host/math-memory-panel.mjs`：把 11 条 `if` 分支换成一个导出的数据表 `PANEL_ROUTE_TABLE`**（`{ methods, root, handler }`），`apply()` 迭代它。顺序**刻意与 if 链逐条一致**，因为它是承重的：
+   - `root: false` 的路由（只有 `/workspaces`）必须在**根校验闸门之前**服务——它服务的是工作区注册表而不是 vault，而客户端半个**不带 `root`** 取它；要求 root 会让下拉框永久为空（实测过的旧故障）。
+   - 其余路由必须在闸门之后。运行时因此加了一条**形状断言**：`PANEL_ROUTE_TABLE` 必须**恰好一条** `root: false` 且**排在第一位**，否则插件启动即抛错——防的是"未来编辑悄悄把闸门挪走"这类结构性回退（与"约束根永远来自服务端"那条陷阱同族）。
+- 非 200 的响应从"在每个分支里自己 `json(res, …, 400)`"改为返回 `{ __status, __envelope }`，由唯一的派发点写响应；语义逐条不变（`/feedback` 的 `rel/action required` 仍是 400、`outside root` 仍是 403）。
+
+2. **`scripts/check-profile-contract.mjs`：PINNED-4 → READ-3 + READ-3b。** 现在 `import` 那张表，断言**它的键集合 == 契约的 `PANEL_ROUTES`**（双向，多一个少一个都红），并断言每条都有 `methods` + `handler` + boolean `root`。契约自报从 `3 read + 7 pinned` 变成 **`4 read + 6 pinned`**。
+
+3. **`obsidian/main.template.js`：设置页不再手写路由路径。** 新增 `panelRoute(name)`，从构建期注入的 `PROFILE_CONTRACT.panelRoutes` 里取；4 处 `panelWrite/writeOrNotice` 改为 `panelRoute('config-flag' | 'capture-policy' | 'session-capture-toggle' | 'injection-budget')`。契约里没有那个名字就**在插件加载时抛错**，而不是 POST 到一个没人服务的路径。
+
+4. **`scripts/test-panel-routes.mjs`：把"钉字面量"换成"钉查找名"。** 原先那三条断言比对的是**本文件里的字面量**（等于自己跟自己比）：契约与服务端一起改、忘了客户端时，门禁仍绿而设置页 404。现在断言 ①4 个查找名都在、②**设置页那个代码块里**不再出现 `'/memory-panel/…'` 字面量、③未知名字会抛错。负向断言只扫设置页那一段——`main.js` 里还嵌着契约模块自身的源码（`PANEL_ROUTES = [...]`），那些字符串是**合法存在**的。
+
+**验证**
+
+- `node scripts/check-profile-contract.mjs` → ok（4 read + 6 pinned；READ-3 `table=10`）。
+- `node scripts/test-panel-routes.mjs` → **65/65**（原 62/62；含"路由回归"整段未改仍全绿，证明派发语义等价）。
+- **变异验证 ①**（路由权威）：把表里 `/memory-panel/injection-budget` 改名 ⇒ `READ-3` 红，报 `missing=/memory-panel/injection-budget undeclared=/memory-panel/injection-budget-RENAMED`；恢复后归零。
+- **变异验证 ②**（客户端契约）：把 `panelRoute('config-flag')` 退回字面量 ⇒ 重建后 `test-panel-routes` 64/65，红的正是"named from the contract"那条；恢复后 65/65。
+- `main.js` 重建：870 609 → **874 952** 字节（表 + 注入的查找函数）；`check-bundle-freshness` 绿。
+
+**边界（如实说明）**：`overlayRows` **仍未解决**——它同样零运行时读者，真要让它成为权威得把 `notes-assistant.patch.yml` 的那三行改成生成物（与 preset 声明同一套生成器形状）。本次只做了 `panelRoutes` 这一半，另一半记在耦合评估 §4 P2 里。
+
 ## 2026-10-15 · 一条"真 dsh"门禁在所有装成 bundle 的机器上崩溃（**已实现**）
 
 **怎么发现的**：重测耦合度时跑了**全量**门禁（`node scripts/run-gates.mjs`），得到 53/54。唯一失败是**代码缺陷**而非环境结果：
