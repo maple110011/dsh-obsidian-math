@@ -14,7 +14,7 @@ import { zstdDecompressSync } from "node:zlib";
 // sibling here: the canonical `dsh/preset/engine-shared.mjs` in the offline
 // profile layout, and its re-export shim `dsh/host/engine-shared.mjs` inside the
 // package — see either file's header.
-import { contentText, joinFrontmatterLines, setTopField } from "./engine-shared.mjs";
+import { contentText, joinFrontmatterLines, setTopField, RETRIEVAL_STATS_VERSION_KEY } from "./engine-shared.mjs";
 
 // Receipts shown AFTER a feedback action. They state the object ("this card")
 // and the consequence, in the user's language — the old strings said
@@ -805,7 +805,9 @@ export function collectMemoryState(vaultPath, filter, hookParser) {
       const parsed = JSON.parse(readFileSync(join(vaultPath, '.deepseek', 'cache', 'retrieval-stats.json'), 'utf8'));
       if (parsed !== null && typeof parsed === 'object') {
         for (const [key, entry] of Object.entries(parsed)) {
-          if (key === '__meta__') continue;
+          // `__schemaVersion__` (2026-10-15) and `__meta__` are engine-owned reserved keys, not
+          // cards — keep them out of the hit map exactly as the writers do.
+          if (key === '__meta__' || key === RETRIEVAL_STATS_VERSION_KEY) continue;
           const uses = Number(entry?.uses);
           if (Number.isFinite(uses) && uses > 0) map.set(key, Math.trunc(uses));
         }

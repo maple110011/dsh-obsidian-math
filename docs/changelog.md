@@ -3,6 +3,33 @@
 > **范围**：**整个仓库**，不只是记忆子系统（本文原名「记忆系统变更日志」、位于 `docs/memory/`，2026-09-11 提升到 `docs/changelog.md`——因为它的内容早已超出记忆子系统，而目录位置在说"这是记忆那摊事"）。
 > **与根 `CHANGELOG.md` 的分工**：根文件是**发布摘要**（每个版本面向用户「改了什么」）；本文是**维护者细账**（为什么这么改、排查过程、实测数字、被否决的方案）。**最新在上。**
 
+## 2026-10-15 · 派生缓存补上 schemaVersion：兼容基线只有两半——"缺版本=v1"与"不认识的版本拒绝改写"（**已实现**）
+
+**来源**：耦合度重测（[`docs/coupling-assessment-2026-10-15.md`](coupling-assessment-2026-10-15.md) §3 C4）实测：10 类知识格式里 **4 类连版本字段都没有**，且**全部零迁移机制**。其中 `cache/retrieval-stats.json` 是唯一一个**两个写者**共写的派生缓存（`note-tools.mjs` 记命中、体检合并后重置），而它连"形状变了"都表达不出来。
+
+**拍板与范围**（用户 2026-10-15 选定 **B + D**）：只做"缺版本 = v1 的向上兼容"与"未知版本 ⇒ 拒绝写入并报告"，**不做**一跳一个迁移包（C）。理由是这 6 个 cache 全是**可重建的派生件**，迁移机制对它们没有意义；而且当时**没有任何历史版本需要迁移**，建迁移器只是空壳。保留原件（不变量 2）只对**有损**的两类有意义——卡片 frontmatter 与 `captured-sessions.json` 的捕获水位线——它们不进本次改动。
+
+**改了什么**
+
+1. **共享常量下沉到 `dsh/preset/engine-shared.mjs`**（`RETRIEVAL_STATS_VERSION_KEY` / `RETRIEVAL_STATS_SCHEMA_VERSION`）。第一版把它们分别写在 `math-memory.mjs`、`memory-admin.mjs`、`note-tools.mjs` 三处，`check-engine-sync.mjs` 立刻报"共享符号清单新增一项"（23 → 24）——它抓对了：这是**同一批事实的第三份手抄**。下沉后清单一字未动（17 同步 + 6 偏离）。宿主 shim `dsh/host/engine-shared.mjs` 与 `build-obsidian.mjs` 的 `SHIM_SOURCES` 同步加了两个导出（两者都是"手抄导出列表"，必须一起改）。
+
+2. **`cache/retrieval-stats.json` 带版本**：`__schemaVersion__` 与 `__meta__` 同属**引擎保留键**（卡片路径永不与之相撞）。`note-tools` 每次写入盖章；`math-memory` 的体检在读取时判版本、在重置时**保留**该键并回读校验（新后置条件 `statsVersionLost`）。消费该文件的两处宿主代码（`collectMemoryState` 的待合并命中、boundary phrases 的 `last_query`）都把保留键排除。
+
+3. **兼容基线的两半，逐条可执行**：
+   - **缺版本 ⇒ v1**：读到没有键的文件按 v1 解释，计数照常消费；下一次写入补上键。**旧文件不需要被改写**（这是"纯加法"的可执行含义）。
+   - **未知版本 ⇒ 不动它**：版本越界时 `readRetrievalStats` 返回 `{ usable:false }`，体检把命中计数当**"无数据"而不是 0**（`passive.calls === 0`）、在 `warnings` 里点名、**跳过重置**（否则会把更新引擎写的东西覆盖掉），并在报告里新增 `retrievalStats: { version, usable }` 供面板显示"统计文件来自更新版本"。`note-tools` 侧遇到未知版本**直接不记录**（retrieval 本身不受影响）。
+
+4. **`cache/hook-history.json` 带版本**：`buildHookHistory` 返回值加 `schemaVersion`。宿主读者按字段挑，无需改（旧文件 = v1）。
+
+**验证**（`scripts/test-memory.mjs` 新增 3 条断言，**457 → 460**）
+
+- ① 无版本文件读出 v1，且下一次重置**盖上版本并保留计数**（实测输出 `{"__schemaVersion__":1,…,"__meta__":{"calls":0,"empty":0}}`）。
+- ② `__schemaVersion__: 99` 的文件：报告 `{version:99, usable:false}`、`passive.calls === 0`、warning 点名、且**文件与改写前逐字节相同**（用 `readFileSync === foreign` 断言）。
+- ③ 保留键不会作为"一张卡"出现在面板数据里。
+- `check-engine-sync` 绿（23 共享符号未变）、`check-frontmatter-source` 绿、全量门禁 54/54。
+
+**顺带修掉一个由本次改动暴露的坑（handoff 陷阱 117）**：`engine-shared.mjs` 过去只有宿主半用，所以 `scripts/test-agent-preset.mjs` 里那份**手写**的探针 staging 清单没有它；preset 现在也要 import 它 ⇒ 探针 home 少一个文件 ⇒ 那条真 dsh 门禁报 `agent-preset/invalid / math-memory (./math-memory.mjs): never started`（本仓库第一类静默故障）。**五条 `preset body lists` 门禁全绿也没抓到**，因为它们比的是契约与 import 闭包，不看这份探针拷贝。已把该断言改成**对契约（`PRESET_BODY_FILES`）断言**，少一项就报出名字。
+
 ## 2026-10-15 · 面板路由与客户端写作路径不再各抄一份（**已实现**）
 
 **来源**：耦合度重测（[`docs/coupling-assessment-2026-10-15.md`](coupling-assessment-2026-10-15.md) §3 C2）把 `PANEL_ROUTES` 判为**契约幻觉**——`profile-contract.mjs` 里那两个字段（`panelRoutes` / `overlayRows`）**没有任何运行时读者**，真值仍在面板的 `if (method === … && pathname === …)` 链、三份 yml 和客户端字面量里；门禁只能拿正则**从源码里抠**这些字符串来比对，所以"改了契约就生效"是假的。

@@ -62,7 +62,7 @@ import {
 // this one for the offline channel and re-exported by `dsh/host/engine-shared.mjs`
 // inside the package — see that file's header, and scripts/check-engine-sync.mjs for
 // what may and may not move here.
-import { contentText, setTopField } from "./engine-shared.mjs";
+import { contentText, setTopField, RETRIEVAL_STATS_SCHEMA_VERSION, RETRIEVAL_STATS_VERSION_KEY } from "./engine-shared.mjs";
 
 export const name = "math-memory";
 export const inject = ["tools", "fs", "systemPrompt", "loader"];
@@ -1220,15 +1220,63 @@ export function memoDigest(root, maxChars, query = "", helpers = undefined, incl
 
 // ── memory v2: deterministic audit pass (ISM Self-Audit, localized) ─────────
 
-/** Load the retrieval-stats cache written by note_recall (best-effort). */
+/**
+ * Schema version of `cache/retrieval-stats.json`, and the reserved key that carries it.
+ *
+ * WHY A VERSION FIELD (2026-10-15, coupling assessment §3 C4 / §4 P3): this file is the one derived
+ * cache TWO writers touch — `note-tools.mjs` records hits, this engine's audit merges them into the
+ * cards and resets them — while every other cache (audit, ledgers, capture) already declared a
+ * version. Without one, "the shape changed" and "the counts changed" are indistinguishable to a
+ * reader, and the only failure mode available is a silent misread. `__schemaVersion__` is reserved
+ * the same way `__meta__` is, so per-card keys cannot collide with it; both are filtered out by
+ * every consumer.
+ *
+ * A file with no `__schemaVersion__` is v1 (what every install has today) and reads exactly as
+ * before. A version this reader does not know is NOT guessed at: `readRetrievalStats` reports that
+ * and returns `{}`, and the writers refuse instead of overwriting a shape they do not understand.
+ */
+const RETRIEVAL_STATS_VERSION_MIN = 1;
+const RETRIEVAL_STATS_VERSION_MAX = 1;
+
+/**
+ * The claimed schema version of a parsed stats object: a missing field means the v1 format (every
+ * file written before 2026-10-15), a non-integer or non-positive value is reported as `null` so the
+ * caller can tell "unversioned legacy" from "corrupt".
+ */
+function retrievalStatsVersionOf(parsed) {
+  const raw = parsed?.[RETRIEVAL_STATS_VERSION_KEY];
+  if (raw === undefined || raw === null) return RETRIEVAL_STATS_VERSION_MIN;
+  return Number.isInteger(raw) && raw > 0 ? raw : null;
+}
+
+/**
+ * Load the retrieval-stats cache written by note_recall (best-effort).
+ *
+ * @returns `{ stats, version, usable }`. `usable === false` means the file declares a version this
+ *   reader does not know (or declares a corrupt one): `stats` is then empty and the CALLER must not
+ *   treat that as "no hits" in a way that overwrites the file — the two writers check `usable`
+ *   before they rewrite it.
+ */
 function readRetrievalStats(root) {
   const path = join(root, RETRIEVAL_STATS_FILE);
+  let parsed;
   try {
-    const parsed = JSON.parse(readFileSync(path, "utf8"));
-    return parsed && typeof parsed === "object" ? parsed : {};
+    parsed = JSON.parse(readFileSync(path, "utf8"));
   } catch {
-    return {};
+    // Missing/corrupt: no stats yet. v1 is the only format that has ever existed, so an absent file
+    // is "v1, empty" rather than "unknown".
+    return { stats: {}, version: RETRIEVAL_STATS_SCHEMA_VERSION, usable: true };
   }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return { stats: {}, version: null, usable: false };
+  }
+  const version = retrievalStatsVersionOf(parsed);
+  if (version === null
+    || version < RETRIEVAL_STATS_VERSION_MIN
+    || version > RETRIEVAL_STATS_VERSION_MAX) {
+    return { stats: {}, version, usable: false };
+  }
+  return { stats: parsed, version, usable: true };
 }
 
 // ── card origin ledger (C7/N1) ──────────────────────────────────────────────
@@ -2470,7 +2518,14 @@ export function scanNoteClaims(root) {
  * candidates / unverified. Pure function of the vault's files — no model.
  */
 export function buildAuditReport(root, helpers) {
-  const stats = readRetrievalStats(root);
+  const statsRead = readRetrievalStats(root);
+  // An UNKNOWN schema version is not "no hits": the file was written by a newer engine (or was
+  // hand-edited) and its shape cannot be trusted. Report that in the audit and treat the counts as
+  // absent. `stats` is left empty so the merge pass below cannot write a card from a shape we do not
+  // understand, and the reset pass keeps its hands off the file entirely.
+  const stats = statsRead.usable ? statsRead.stats : {};
+  const statsVersion = statsRead.version;
+  const statsUsable = statsRead.usable;
   // Passive retrieval signal recorded by note_recall under "__meta__":
   // total calls and empty-result calls. Reuse-rate ("hit but not cited") is
   // not deterministically observable here — the agent reports it per AGENTS.md.
@@ -2696,7 +2751,7 @@ export function buildAuditReport(root, helpers) {
   //
   // Every write here is a CLAIM, so each one is verified by reading the file
   // back (design-intake §1 item 5: "report degraded instead of silent success").
-  const postconditions = { statsWrites: 0, statsFailures: [], unmergeableStats: [], statsResetFailed: false, hookHistoryWritten: true, ledgerFailures: [], archiveFailures: [] };
+  const postconditions = { statsWrites: 0, statsFailures: [], unmergeableStats: [], statsResetFailed: false, statsVersionLost: false, hookHistoryWritten: true, ledgerFailures: [], archiveFailures: [] };
   // The net-gain verdict is an OUTCOME, not a usage counter: it comes from explicit
   // ✅/❌ feedback and must be persisted even when hook-stat maintenance is switched
   // off (`auditMaintainHookStats: false`). Coupling it to that switch would make the
@@ -2764,10 +2819,12 @@ export function buildAuditReport(root, helpers) {
     // Reset the per-period counters (card hits AND the passive "__meta__"
     // signal) whenever there is anything to consume. Merged-or-not, the meta
     // must not carry over into the next audit window.
-    if (mergedAny || passive.calls > 0) {
-      const cleaned = {};
+    if ((mergedAny || passive.calls > 0) && statsUsable) {
+      const cleaned = { [RETRIEVAL_STATS_VERSION_KEY]: RETRIEVAL_STATS_SCHEMA_VERSION };
       for (const [rel, entry] of Object.entries(stats)) {
-        if (rel === "__meta__") continue;
+        // Both reserved keys are engine-owned, never card records: `__meta__` is the passive signal
+        // (reset below) and `__schemaVersion__` is the format marker (carried over above).
+        if (rel === "__meta__" || rel === RETRIEVAL_STATS_VERSION_KEY) continue;
         cleaned[rel] = { uses: 0, last_used: typeof entry?.last_used === "string" ? entry.last_used : "" };
       }
       cleaned["__meta__"] = { calls: 0, empty: 0 };
@@ -2775,6 +2832,9 @@ export function buildAuditReport(root, helpers) {
         writeFileSync(join(root, RETRIEVAL_STATS_FILE), JSON.stringify(cleaned, null, 2), "utf8");
         const check = JSON.parse(readFileSync(join(root, RETRIEVAL_STATS_FILE), "utf8"));
         postconditions.statsResetFailed = Number(check?.__meta__?.calls ?? -1) !== 0;
+        // The reset REWRITES the whole file, so re-assert the version we wrote: a drop here would
+        // silently downgrade the format for every later reader.
+        postconditions.statsVersionLost = check?.[RETRIEVAL_STATS_VERSION_KEY] !== RETRIEVAL_STATS_SCHEMA_VERSION;
       } catch {
         // best-effort; a failed reset only re-inflates counts, never breaks boot
         postconditions.statsResetFailed = true;
@@ -3534,6 +3594,8 @@ export function buildAuditReport(root, helpers) {
     warnings.push(`${postconditions.statsFailures.length}/${postconditions.statsWrites} 张卡的 uses 回写未确认：${postconditions.statsFailures.slice(0, 3).join("、")}`);
   }
   if (postconditions.statsResetFailed) warnings.push("检索统计的重置未确认（下一轮体检可能重复计入同一批命中）");
+  if (postconditions.statsVersionLost) warnings.push("检索统计的 schemaVersion 在重置时丢失（格式标记降级，下一轮读到的将是 v1 猜测）");
+  if (!statsUsable) warnings.push(`检索统计的 schemaVersion=${statsVersion === null ? "非法" : statsVersion} 不被本引擎认识：命中计数按"无数据"处理，且重置已跳过该文件（等升级引擎）`);
   if (postconditions.unmergeableStats.length > 0) {
     warnings.push(`${postconditions.unmergeableStats.length} 张卡的命中无处可写（既无 hook 块也不是策略卡），这批 hits 会在重置时丢失：${postconditions.unmergeableStats.slice(0, 3).join("、")}`);
   }
@@ -3983,6 +4045,11 @@ export function buildAuditReport(root, helpers) {
     autoArchiveTargets: sections.autoArchiveTargets.map((card) => ({ rel: card.rel, filePath: card.filePath, title: card.title })),
     archived: sections.archived.map((item) => item.rel),
     passive,
+    // What the retrieval-stats reader made of the file (2026-10-15). `usable: false` means an
+    // unknown/ corrupt `__schemaVersion__`: the counts above are then absent, NOT zero, and the
+    // reset pass skipped the file. Reported so a panel can say "the stats file is from a newer
+    // version" instead of showing a plausible-looking zero.
+    retrievalStats: { version: statsVersion, usable: statsUsable },
     // Cross-run recommendation record (docs/memory/design.md §8.1). Deliberately
     // carries counts and the path only — the panels render their own text.
     ledger: {
@@ -4009,6 +4076,13 @@ export function buildAuditReport(root, helpers) {
 const HOOK_HISTORY_FILE = join(CACHE_DIR, "hook-history.json");
 const HOOK_HISTORY_MAX_POINTS = 30;
 const HOOK_HISTORY_MAX_CARDS = 500;
+/**
+ * `cache/hook-history.json` format marker (2026-10-15, coupling assessment §3 C4 / §4 P3).
+ *
+ * Written by the audit here, read by the panel (`dsh/host/memory-admin.mjs`). It had no version, so a
+ * shape change would have been indistinguishable from empty history. A file WITHOUT the marker is v1.
+ */
+const HOOK_HISTORY_SCHEMA_VERSION = 1;
 
 /**
  * Pure daily-snapshot builder for the panel trend view: one point per card
@@ -4035,7 +4109,7 @@ export function buildHookHistory(existing, cards, today, maxPoints = HOOK_HISTOR
     keys.sort((a, b) => (snapshots[b].at(-1)?.date ?? "").localeCompare(snapshots[a].at(-1)?.date ?? ""));
     for (const key of keys.slice(maxCards)) delete snapshots[key];
   }
-  return { generatedAt: Date.now(), maxPoints, snapshots };
+  return { schemaVersion: HOOK_HISTORY_SCHEMA_VERSION, generatedAt: Date.now(), maxPoints, snapshots };
 }
 
 /**

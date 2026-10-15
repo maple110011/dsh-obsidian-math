@@ -22,9 +22,25 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { parseHookFrontmatter, stripFrontmatter } from "./hook-frontmatter.mjs";
+import { RETRIEVAL_STATS_SCHEMA_VERSION, RETRIEVAL_STATS_VERSION_KEY } from "./engine-shared.mjs";
 
 export const name = "note-tools";
 export const inject = ["tools", "fs", "systemPrompt", "loader"];
+
+/**
+ * `cache/retrieval-stats.json` format marker (2026-10-15, coupling assessment §3 C4 / §4 P3).
+ *
+ * This file has TWO writers — `recordRetrievalStatsNow` here (hit counts) and the audit in
+ * `math-memory.mjs` (merge into cards, then reset) — and had no version field, unlike every other
+ * cache. `__schemaVersion__` is reserved, the same way `__meta__` is.
+ *
+ * A file WITHOUT the marker is v1 (every install before this date) and is written normally, so
+ * nothing needs migrating. A file WITH an unknown version is left ALONE by both writers: retrieval
+ * and its counts are advisory, so the correct failure mode is "stop recording and say so", never
+ * "rewrite a shape we do not understand".
+ */
+const RETRIEVAL_STATS_VERSION_MIN = 1;
+const RETRIEVAL_STATS_VERSION_MAX = 1;
 
 /**
  * Load `defineTool` without a static bare import. A local agent-preset plugin
@@ -1305,11 +1321,23 @@ function recordRetrievalStatsNow(vaultPath, cardPaths, query = "") {
   } catch {
     stats = {};
   }
+  if (stats === null || typeof stats !== "object" || Array.isArray(stats)) stats = {};
+  // An UNKNOWN schema version is not converted: the audit (which owns the merge+reset of this file)
+  // would have to consume a shape this writer cannot vouch for, and a "helpful" rewrite here would
+  // destroy whatever the newer engine wrote. Skip the recording; retrieval itself is unaffected.
+  const claimedVersion = stats[RETRIEVAL_STATS_VERSION_KEY];
+  if (claimedVersion !== undefined
+    && (!Number.isInteger(claimedVersion) || claimedVersion < RETRIEVAL_STATS_VERSION_MIN || claimedVersion > RETRIEVAL_STATS_VERSION_MAX)) {
+    return;
+  }
   const today = localDateString();
   const meta = stats["__meta__"] ?? { calls: 0, empty: 0 };
   meta.calls = (Number.isFinite(meta.calls) ? meta.calls : 0) + 1;
   if (cardPaths.length === 0) meta.empty = (Number.isFinite(meta.empty) ? meta.empty : 0) + 1;
   stats["__meta__"] = meta;
+  // Stamp the format on every write: a file with no marker is read as v1 (every pre-2026-10-15
+  // install), and the marker is what lets a reader tell "shape changed" from "counts changed".
+  stats[RETRIEVAL_STATS_VERSION_KEY] = RETRIEVAL_STATS_SCHEMA_VERSION;
   const trimmedQuery = String(query ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
   for (const rel of cardPaths) {
     const entry = stats[rel] ?? {};

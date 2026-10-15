@@ -8,7 +8,7 @@
 
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, existsSync, readdirSync, statSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, resolve, dirname } from 'node:path';
 import { zstdCompressSync } from 'node:zlib';
 
 import {
@@ -2112,6 +2112,64 @@ check('archive: a real memory card is still archived',
   }
 
   rmSync(intakeRoot, { recursive: true, force: true });
+}
+
+// ── 33g. data-contract version baseline (2026-10-15, coupling assessment §4 P3) ──
+//
+// The derived caches had no version field, so "the shape changed" was indistinguishable from "the
+// counts changed" and the only possible failure mode was a silent misread. `retrieval-stats.json` is
+// the load-bearing one: TWO writers (note_recall records, the audit merges+resets) and two readers.
+// The baseline is deliberately additive: a file with NO marker is v1, and an UNKNOWN version must be
+// reported and left alone rather than guessed at or overwritten.
+{
+  const versionRoot = (() => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-stats-version-'));
+    mkdirSync(join(dir, '.deepseek', 'memory', 'records'), { recursive: true });
+    writeFileSync(join(dir, '.deepseek', 'memory', 'records', 'index.md'), '# 索引\n', 'utf8');
+    writeFileSync(join(dir, '.deepseek', 'memory', 'records', 'v-card.md'), [
+      '---', 'title: 版本测试卡', 'type: fact', 'status: active', 'updated: 2026-09-01',
+      'source: \'[[ep-1]]\'', 'hook:', '  operator: probability', '  verified: single-source', '---', '', '# 卡', ''
+    ].join('\n'), 'utf8');
+    return dir;
+  })();
+  const statsPath = join(versionRoot, '.deepseek', 'cache', 'retrieval-stats.json');
+
+  // (a) legacy file, no marker: must read as v1 and must be UPGRADED on the next write, with the
+  //     existing counts preserved (that is the whole "additive" claim).
+  mkdirSync(dirname(statsPath), { recursive: true });
+  writeFileSync(statsPath, JSON.stringify({
+    '.deepseek/memory/records/v-card.md': { uses: 2, last_used: '2026-09-10' },
+    '__meta__': { calls: 1, empty: 0 }
+  }, null, 2), 'utf8');
+  const legacyRead = buildAuditReport(versionRoot, { parseHookFrontmatter, tokenize, maintainHookStats: true });
+  const upgraded = JSON.parse(readFileSync(statsPath, 'utf8'));
+  check('stats version: an unversioned file reads as v1 and the reset stamps the version',
+    legacyRead.retrievalStats.usable === true && legacyRead.retrievalStats.version === 1
+    && upgraded.__schemaVersion__ === 1 && upgraded['__meta__'].calls === 0,
+    JSON.stringify({ report: legacyRead.retrievalStats, file: upgraded }));
+
+  // (b) unknown version: the audit must SAY SO, treat the counts as absent, and leave the file
+  //     byte-identical (a reset here would destroy what the newer engine wrote).
+  const foreign = JSON.stringify({
+    '__schemaVersion__': 99,
+    '.deepseek/memory/records/v-card.md': { uses: 7, last_used: '2026-10-01' },
+    '__meta__': { calls: 3, empty: 1 }
+  }, null, 2);
+  writeFileSync(statsPath, foreign, 'utf8');
+  const unknownRead = buildAuditReport(versionRoot, { parseHookFrontmatter, tokenize, maintainHookStats: true });
+  check('stats version: an unknown version is reported, the counts read as absent, the file untouched',
+    unknownRead.retrievalStats.usable === false && unknownRead.retrievalStats.version === 99
+    && unknownRead.passive.calls === 0
+    && unknownRead.warnings.some((w) => w.includes('schemaVersion'))
+    && readFileSync(statsPath, 'utf8') === foreign,
+    JSON.stringify({ report: unknownRead.retrievalStats, passive: unknownRead.passive, warnings: unknownRead.warnings }));
+
+  // (c) the reserved key is not a card: `collectMemoryState` must not surface it as one.
+  const reservedState = collectMemoryState(versionRoot, '', parseHookFrontmatter);
+  check('stats version: the reserved key never shows up as a card in the panel data',
+    reservedState.records.every((card) => !card.rel.includes('__schemaVersion__') && !card.rel.includes('__meta__')),
+    JSON.stringify(reservedState.records.map((c) => c.rel)));
+  rmSync(versionRoot, { recursive: true, force: true });
 }
 
 // ── 33b. duplicate ordering + structural hubs (improvement-details item 13) ──

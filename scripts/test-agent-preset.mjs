@@ -28,6 +28,7 @@ import { dirname, join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { verifyPostureDigests } from '../dsh/install.mjs';
+import { PRESET_BODY_FILES } from '../dsh/preset/profile-contract.mjs';
 
 /** Repo root — derived, so this gate does not depend on the caller's cwd. */
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
@@ -249,8 +250,8 @@ const dshHome = mkdtempSync(join(tmpdir(), 'dsh-preset-home-'));
 seedIsolatedHome(dshHome, realDshHome, {});
 const patch = join(dshHome, 'profiles', 'notes-assistant', 'notes-assistant.patch.yml');
 
-// Stage what dsh 0.1.7 actually needs, into the PROFILE directory: the preset
-// body files (the registry resolves `./math-memory.mjs` against the profile
+// Stage what dsh 0.1.7 actually needs, into the PROFILE directory: the preset body files (the
+// registry resolves `./math-memory.mjs` against the profile
 // baseUrl — see dsh/preset/preset-deploy.mjs) and the generated declaration in
 // the profile's OWN patch layer (`cordis.patch.yml`). Doing it here keeps this gate independent of
 // which channel deployed the real profile, and it is exactly the shape both channels must produce.
@@ -259,7 +260,12 @@ const patch = join(dshHome, 'profiles', 'notes-assistant', 'notes-assistant.patc
 // plugin at every service start, so a declaration living there is erased by any stale plugin — and
 // staging it in BOTH files would rely on dsh tolerating the same preset id twice.
 const isolatedProfile = join(dshHome, 'profiles', 'notes-assistant');
-for (const name of ['math-memory.mjs', 'note-tools.mjs', 'hook-frontmatter.mjs']) {
+// `engine-shared.mjs` belongs in this list (added 2026-10-15): `math-memory.mjs` started importing the
+// retrieval-stats version constants from it, and without the file staged flat beside the preset the
+// row fails to load as `never started` — the silent symptom this gate exists to catch. The list is a
+// hand-written copy of `PRESET_BODY_FILES` (the probe cannot import the contract), so it is exactly
+// the kind of copy that goes stale; the assertion below now checks it against the contract's list.
+for (const name of ['math-memory.mjs', 'note-tools.mjs', 'hook-frontmatter.mjs', 'engine-shared.mjs']) {
   copyFileSync(join('dsh', 'preset', name), join(isolatedProfile, name));
 }
 {
@@ -270,7 +276,11 @@ for (const name of ['math-memory.mjs', 'note-tools.mjs', 'hook-frontmatter.mjs']
   }
 }
 check('探针 home 的 profile 里已铺 preset 体文件（0.1.7 的解析锚点）',
-  ['math-memory.mjs', 'note-tools.mjs', 'hook-frontmatter.mjs'].every((n) => existsSync(join(isolatedProfile, n))));
+  PRESET_BODY_FILES.every((n) => existsSync(join(isolatedProfile, n))),
+  // Asserted against the CONTRACT, not against the literal above: 2026-10-15 proved the copy can go
+  // stale the moment the preset grows an import (`engine-shared.mjs` was missing and the row failed
+  // as `never started`), and a hand-written list cannot notice that on its own.
+  PRESET_BODY_FILES.filter((n) => !existsSync(join(isolatedProfile, n))).join(', ') || PRESET_BODY_FILES.join(', '));
 check('探针 home 的 profile 层带着相对形态的声明（这是启动真正读的那一层）',
   readFileSync(join(isolatedProfile, 'cordis.patch.yml'), 'utf8').includes(profileLayerDeclaration.trim()));
 check('探针 home 的 overlay 里没有声明（两处同 id 会让整个 profile 起不来）',

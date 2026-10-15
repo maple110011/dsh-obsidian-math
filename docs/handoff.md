@@ -42,7 +42,7 @@
 | **`docs/drag-to-mention-progress-2026-09-25.md`** | **拖拽引用的接续入口（未完成）**：已修好并实测证实的缺陷（客户端半个从未被加载）、**已复现但尚未判定**的那一环（页面收到了投递、草稿却为空）、四个分层探针各自的量法与最近结果、自述诊断的日志格式、夹具坑、以及"探针会改用户持久状态"的教训。**接手拖拽这件事先读它。** |
 | `obsidian/main.template.js` | Obsidian 插件源码：服务管理、LinkServer（/open + /feedback）、MemoryView 面板、全局皮肤 patch 兜底、bootstrap、**命令「在 dsh web 打开记忆面板」+ `memoryPanelUrl` 设置** |
 | `scripts/build-obsidian.mjs` | 把模板 + dsh 文件嵌入 `main.js`（**改共享文件后必跑**） |
-| `scripts/test-memory.mjs` | 零 token 记忆回归（457 项断言，进 `npm test`） |
+| `scripts/test-memory.mjs` | 零 token 记忆回归（460 项断言，进 `npm test`） |
 | `scripts/test-panel-routes.mjs` | `/memory-panel` 路由信任边界回归（65 项断言：跨源拒绝、root 锚定（含**未配置**时拒绝调用方 root）、token、字段校验、写入型端点；进 `npm test`） |
 | `scripts/test-panel-proxy.mjs` | 侧栏反代回归（32 项：权威 cookie、Host 保真、401 透传、升级转发、接线断言 + 11 项侧栏性能注入/皮肤脚本改写回归） |
 | `scripts/test-panel-auth.mjs` | 侧栏握手端到端（8 项，对真实 dsh；未装 dsh 或环境不允许子进程写自身状态时 SKIP） |
@@ -89,7 +89,7 @@
 
 ## 4. 必须知道的坑（勿重蹈覆辙）
 
-> 陷阱条数：116
+> 陷阱条数：117
 
 **为什么这里要写一个数字**：别的文档（`AGENTS.md` §1/§6）要引用"这个仓库有多少条历史陷阱"。**手写的数字会腐烂**——它曾长期写着「69 条」而实际已到 81，读者无法判断该信哪一份。现在这个数字是**机器可读的单一事实源**：`scripts/check-trap-count.mjs` 从本节的编号里数出真值，比对这一行、以及其它引用它的文档；任一处对不上就红。**加一条陷阱 = 同时改这一行**（改完跑那条守卫即可知道自己漏没漏）。
 
@@ -604,6 +604,22 @@
       `NPM_CHANNEL is not defined`（实测：拿 HEAD 版门禁跑新版 `main.js` = 6 条红）。
       **新增模板顶层常量时，必须同步 prelude。**
 
+117. **★ preset 体文件清单在"preset 自己长出新 import"时静默过期**（2026-10-15，解耦第 3 步踩到）。
+    - **形状**：`engine-shared.mjs` 从"只有宿主半用"变成"preset 也用"（新增的
+      `RETRIEVAL_STATS_*` 常量要两个引擎共享，所以它是唯一该放的家），而
+      `scripts/test-agent-preset.mjs` 里那份**手写**的
+      `['math-memory.mjs','note-tools.mjs','hook-frontmatter.mjs']` 没跟着长 ⇒ 探针 home 少了
+      一个文件 ⇒ `dsh/preset/math-memory.mjs` 解析不到 `./engine-shared.mjs` ⇒
+      **`agent-preset/invalid` / `math-memory (./math-memory.mjs): never started`**。
+    - **为什么难发现**：症状就是本仓库第一类静默故障（"点新建会话没反应"，boot 日志无内容），
+      而**同一提交里五条 `check: preset body lists` 类门禁全绿**——因为它们比的是
+      `PRESET_BODY_FILES`（契约）与 import 闭包，**不看这份探针拷贝**。
+    - **纪律**：探针里任何"手写文件清单"都要**与契约比对**，不要只与自己比。已改：
+      该断言现在断言 `PRESET_BODY_FILES`（从 `dsh/preset/profile-contract.mjs` import）
+      的每一项都存在，少一项立刻报出是哪个名字。
+    - **教训归属**：这正是坑 96 的形态（"同一批事实存在多处副本"）在**测试夹具**上的复现——
+      上一次是生产代码里的四份清单，这一次是探针里的第五份。
+
 ## 5. 用户决策记录（不要推翻）
 
 - **单仓**（不拆双 git 仓库），两个产物独立分发（npm 包 + Obsidian 插件）+ 仓库内文献库/面板子系统。
@@ -627,7 +643,7 @@
 ## 6. 工作流命令
 
 ```bash
-npm test                        # 457 项零 token 回归 + 65 项路由回归 + 8 项认证 + 32 项反代 + 安装器 e2e + 漂移 + 五守卫 + 文档一致性 + 中英配对 + 语法检查（= node scripts/run-gates.mjs）
+npm test                        # 460 项零 token 回归 + 65 项路由回归 + 8 项认证 + 32 项反代 + 安装器 e2e + 漂移 + 五守卫 + 文档一致性 + 中英配对 + 语法检查（= node scripts/run-gates.mjs）
 node scripts/build-obsidian.mjs # 改 dsh/ 或模板后重建 main.js
 npm run build:client            # 改 dsh/client-panel/src 后重建 lib/client.js
 node dsh/client-panel/install-into-profile.mjs --dsh-home <home>   # 装面板进 web profile
