@@ -3,6 +3,30 @@
 > **范围**：**整个仓库**，不只是记忆子系统（本文原名「记忆系统变更日志」、位于 `docs/memory/`，2026-09-11 提升到 `docs/changelog.md`——因为它的内容早已超出记忆子系统，而目录位置在说"这是记忆那摊事"）。
 > **与根 `CHANGELOG.md` 的分工**：根文件是**发布摘要**（每个版本面向用户「改了什么」）；本文是**维护者细账**（为什么这么改、排查过程、实测数字、被否决的方案）。**最新在上。**
 
+## 2026-10-15 · 一条"真 dsh"门禁在所有装成 bundle 的机器上崩溃（**已实现**）
+
+**怎么发现的**：重测耦合度时跑了**全量**门禁（`node scripts/run-gates.mjs`），得到 53/54。唯一失败是**代码缺陷**而非环境结果：
+
+```
+ReferenceError: deployedIsBundle is not defined
+    at scripts/test-agent-preset.mjs:285:39
+```
+
+**缺口在哪**：`const deployedIsBundle = …` 在 145–163 行的 `{ }` 块里声明，285 行在**另一个**块里引用它。该引用位于三元表达式的**求值**位置（`packageOwnsIt ? !profileOwnsIt || deployedIsBundle : profileOwnsIt`），于是它只在 `packageOwnsIt` 为真时求值——也就是**bundle 通道的 profile**。
+
+**为什么一直没被发现**（比 bug 本身更值得记）：这条分支要求
+`$DSH_HOME/profiles/<id>/node_modules/dsh-math-memory/dsh/cordis.patch.yml` 存在且声明了 preset。本机实测为**真**（本地包安装留下的），所以在"装成 bundle"的机器上**必然崩**；而在崩溃点上求值失败 ⇒ **284 行那句「preset 声明恰好在一处（bundle ⇒ 包内；平铺 ⇒ profile 自己那层）」从未真正评估过**。这与仓库自己的陷阱族同形（"没有用例走到的分支，不算被测过"）。
+
+**引入点与时间线**：`5f5b949`（"bundle 通道的完整性基线写早了"）把变量放进了块内；其后的 4 个提交（含 0.8.1 发版 `126d181`）都没有跑过全量门禁 ⇒ **发版时这条门禁是崩的**。
+
+**改了什么**：`scripts/test-agent-preset.mjs` —— 把"这个 profile 是不是 bundle 通道"抽成一个模块级辅助函数 `deployedProfileIsBundle()`（带注释说明为什么它必须能在两处被调用），第 172 行与第 285 行**各自调用**它，而不是共享一个块作用域常量。
+
+**验证**：`node scripts/test-agent-preset.mjs` → **24/24**，其中那句此前从未跑到的断言现在**真的执行并通过**（输出：`包内 patch 声明；profile 层也声明了（bundle 通道应为空）`）。随后全量门禁 **54/54**（原 53/54）。
+
+**残留（如实说明）**：本机该 profile 的 `postureDigests` 记录里 `math-memory.mjs`/`note-tools.mjs` 落后仓库（"落后 2/7"），门禁按设计只提示不失败；重新引导一次即可追上。本次未动用户的 `$DSH_HOME`。
+
+**边界**：这是**门禁自身**的缺陷，产品代码与行为均未变，所以不进面向用户的 `CHANGELOG.md`（无版本号改动）。
+
 ## 2026-10-14 · 弹窗必须先解释（用户报障；**已实现**）
 
 **用户的话**：「我还发现一个问题，现在有时候会出现 agent 思考完了不先回答，而是马上让用户选择，我认为 agent 应该先解释再让用户选择，用户都不知道有什么东西，怎么去做决策呢，需要约束一下这个」。

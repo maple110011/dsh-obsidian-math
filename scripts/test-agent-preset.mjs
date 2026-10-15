@@ -133,6 +133,24 @@ if (!existsSync(binJs) || !existsSync(realPatch)) {
 //      at boot and `session/create` answers `agent-preset/invalid`).
 const realProfileDir = dirname(realPatch);
 const realManifestPath = join(realProfileDir, 'package.json');
+
+/**
+ * Is THIS profile registered as a bundle (`dsh.profile.bundles`), rather than installed flat?
+ *
+ * The WHICH-LAYER-OWNS-THE-DECLARATION question is asked twice below — once for the overlay's
+ * relative rows and once for the declaration itself. It used to be a block-scoped `const` computed
+ * at the first site and read at the second, which threw `ReferenceError: deployedIsBundle is not
+ * defined` on every bundle-channel machine: the crash happened while evaluating the ternary, so the
+ * "declaration lives in exactly one layer" assertion never actually ran (fixed 2026-10-15; found by
+ * the full gate run, not by any earlier run, because the failing branch needs an installed bundle).
+ */
+const deployedProfileIsBundle = () => {
+  try {
+    return (JSON.parse(readFileSync(realManifestPath, 'utf8')).dsh?.profile?.bundles ?? []).includes('dsh-math-memory');
+  } catch {
+    return false;
+  }
+};
 if (existsSync(realManifestPath)) {
   const manifest = JSON.parse(readFileSync(realManifestPath, 'utf8'));
   check('已部署 profile 的清单声明了非空 name（相对行的归属清单判据）',
@@ -151,12 +169,8 @@ if (existsSync(realManifestPath)) {
   // therefore failed the correct shape — measured 2026-09-27 on a profile installed as a local bundle,
   // where the real check (`missingFiles.length === 0`) was satisfied and only the vacuity guard tripped.
   // The guard still matters for the FLAT channel, so it is asserted only there.
-  const deployedBundles = (() => {
-    try { return JSON.parse(readFileSync(realManifestPath, 'utf8')).dsh?.profile?.bundles ?? []; } catch { return []; }
-  })();
-  const deployedIsBundle = deployedBundles.includes('dsh-math-memory');
-  check('已部署 overlay 的每个相对行都有对应文件（行在文件不在 = 会话建不起来）',
-    missingFiles.length === 0 && (relativeRows.length > 0 || deployedIsBundle),
+  const deployedIsBundle = deployedProfileIsBundle();
+  check('已部署 overlay 的每个相对行都有对应文件（行在文件不在 = 会话建不起来）',    missingFiles.length === 0 && (relativeRows.length > 0 || deployedIsBundle),
     missingFiles.length === 0
       ? (relativeRows.length > 0 ? `${relativeRows.length} 个相对行` : '0 个相对行（bundle 通道，符合预期）')
       : `缺 ${missingFiles.join(', ')}`);
@@ -282,7 +296,7 @@ const deployedLayer = join(realProfileDir, 'cordis.patch.yml');
     && readFileSync(bundlePatchPath, 'utf8').includes('id: preset-notes-assistant');
   const profileOwnsIt = readFileSync(deployedLayer, 'utf8').includes(profileLayerDeclaration.trim());
   check('已部署 profile 的 preset 声明恰好在一处（bundle ⇒ 包内；平铺 ⇒ profile 自己那层）',
-    packageOwnsIt ? !profileOwnsIt || deployedIsBundle : profileOwnsIt,
+    packageOwnsIt ? !profileOwnsIt || deployedProfileIsBundle() : profileOwnsIt,
     packageOwnsIt
       ? `包内 patch 声明；profile 层${profileOwnsIt ? '也声明了（bundle 通道应为空）' : '未声明（bundle 通道正确）'}`
       : 'profile 层没有声明 ⇒ 侧栏会报 agent-preset/not-found');
