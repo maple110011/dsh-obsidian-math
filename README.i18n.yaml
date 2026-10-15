@@ -2,5 +2,5 @@
 # 两种语言同权：任何一侧被编辑后，请在同一次改动里补齐另一侧，然后运行
 #   node scripts/check-readme-pair.mjs --write
 # 重新记录。记录只说明"在这些字节上被确认过"，措辞与术语仍由评审负责。
-README.md: f47b6177c01775df413609f036e3d6a97321a98d
-README.zh.md: 8d63c38fcc0c8751aa6f7fc0bc2f598d274c2315
+README.md: 7d2ff4ff46f7515ade29b6ec7f2722d38fc77030
+README.zh.md: 10c782278b132458fa200832f5a0cb449daf701b

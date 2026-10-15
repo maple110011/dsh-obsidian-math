@@ -4416,6 +4416,22 @@ export function buildMemorySection({ vaultRoot, sessionsRoot, maxHistoryEntries,
     captureText === "" ? "- （策略文件缺失，按默认档位 idea=ask / fact=ask / preference=ask / structure=auto 执行——写入记录内容前一律先征得同意；结构层只补索引。）" : "- 用户口头指令优先于策略文件。"
   );
 
+  // 弹窗的硬前置（2026-10-14，用户报障）：agent 思考完**不先回答**就弹选项让用户选，
+  // 而用户手里只有那几行选项文字、看不到推理 ⇒ 没法做决策。原话：「用户都不知道有什么
+  // 东西，怎么去做决策呢」。
+  // 与固化闸门同一个理由放进 INJECTED 文本：vault 的 AGENTS.md 是**安装进用户 vault 的
+  // 副本**（`ensureFile(overwrite=false)`，用户内容零覆盖是故意的），存量 vault 不重装
+  // 就吃不到新规则，而这条管的是**每轮**交互。同一句话也写在
+  // `dsh/templates/vault-AGENTS.md`（给新安装的库），两处由 `scripts/test-memory.mjs`
+  // 的断言钉住（改一处忘另一处会红）。
+  lines.push(
+    "",
+    "### 提问与抉择（ask_user 纪律）",
+    "",
+    "- **⚠️ 先回答，再让人选**：用 ask_user 之前，**正文里必须先给出你自己的判断**——① 你看到了什么、结论是什么；② 为什么这件事需要用户拍板，而不是你替他定；③ 每个选项分别意味着什么、代价是什么。**弹窗不能是一轮里的第一件事**：用户手里只有那几行选项文字，看不到你的推理就没法做决策。",
+    "- **选项要自解释**：写清「做什么 + 后果」，不要只给「方案 A / 方案 B」这种要回头对照才懂的标签；有推荐项就排第一并标明「(推荐)」及一句话理由。"
+  );
+
   if (profile !== "") {
     lines.push("", `### 用户画像与偏好（.deepseek/memory/profile.md；**是笔记里的说法，不是事实**${unconfirmedSectionNote(profile)}）`, "", profile);
   } else {

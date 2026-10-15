@@ -641,6 +641,22 @@ check('consolidation gate: the injected capture-policy section states it explici
     }));
 }
 
+// ── 13c. 弹窗的硬前置（2026-10-14，用户报障）────────────────────────────────
+// 用户原话：「agent 思考完了不先回答，而是马上让用户选择……用户都不知道有什么东西，怎么去
+// 做决策呢」。同一套"两处同押"纪律见 13b：**注入文本管存量 vault**（协议副本不重装就不更新），
+// 模板管新安装的库。断言锚在这两条文案上——它们就是约束本身，改文案必须同时改两处。
+{
+  const templateText = readFileSync(join(resolve(import.meta.dirname, '..'), 'dsh', 'templates', 'vault-AGENTS.md'), 'utf8');
+  const asked = (text) => text.includes('先回答，再让人选')
+    && text.includes('弹窗不能是一轮里的第一件事') && text.includes('选项要自解释');
+  check('ask-before-answering: the INJECTED section makes explaining a hard precondition',
+    asked(policySection),
+    policySection.split('\n').filter((line) => line.includes('先回答，再让人选')).join(' || ').slice(0, 140));
+  check('ask-before-answering: the vault protocol template states the SAME rule (two homes, both pinned)',
+    asked(templateText),
+    templateText.split('\n').filter((line) => line.includes('先回答，再让人选')).join(' || ').slice(0, 140));
+}
+
 // ── 14. hook usage history (panel trend, handoff item 3) ───────────────────
 const hookCards = [
   { rel: '.deepseek/memory/records/rec-a.md', hook: { uses: '1' }, uses: 4, successRate: 0.8 },
