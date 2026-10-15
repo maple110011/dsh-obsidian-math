@@ -24,6 +24,31 @@
 
 **边界（如实说明）**：这条约束是**提示词级**的，不是硬闸门——模型仍可能违反，区别只是违规现在**在字面上可被指出**（有原文可对）。要变成硬约束就得进 `ask_user_question` 的调用路径（host 侧拦一道），那是产品决策，本次未做。
 
+## 2026-10-14 · 插件启动守卫拒绝了自己写下的配置（用户报障；**已实现**）
+
+**用户的话**：「打开 Obsidian 时右上角会弹出 `dsh-math-assistant: Error: dsh 配置由「npm」通道安装……`，不过 Obsidian 内的 dsh 倒是可以正常打开」。
+
+**形状**：侧栏那条引导**成功**走过 A′ 的"机会式包化"后，会把 profile 的 `.install-manifest.json` 写成 `owner: npm` + `bundleSource: local`（`obsidian/main.template.js` 自己的最后一次写入）。而**下一次**启动时，同一函数的冲突守卫只比 `owner` 一个字段：`npm !== direct` ⇒ 判定"别的通道拥有此 profile"并抛错。**插件拒绝了自己上一轮写下的配置**——每次开 Obsidian 弹一条红字，而 dsh 本身照常可用（配置早已铺好，只是不再被引导）。
+
+**附带损害（比弹窗更该修）**：抛错点在 `onLayoutReady` 的**同一个 `try`** 里，`bootstrapVaultTemplates()` 排在 `bootstrapDshConfig()` 之后 ⇒ 只要归属是 `npm`，**vault 模板自愈从此全程不执行**，且静默无声。用户看得见的是一条噪声，看不见的是自愈已经死了。
+
+**为什么门禁是绿的**：`scripts/check-bundle-recovery.mjs` §7 只跑**一次** bootstrap 就断言 `owner=npm`；§3 的幂等用例跑在平铺通道上（`owner` 始终 `direct`）⇒「包化成功之后的第二次启动」这一格**从没被测过**。
+
+**真机证据**：`~/.dsh/profiles/notes-assistant/.install-manifest.json` = `owner:"npm"` + `bundleSource:"local"` + `staging:".dsh-math-memory"`，与 `main.template.js` 那次写入逐字段一致；`docs/handoff.md` §7 记录的 2026-10-05 `install --direct --force` 部署留下了它（CLI 的 `directInstallProfile` 会写同一个形状）。
+
+**判据（按已拍板的 A4 落地，不是新决策）**：`docs/pending-decisions-2026-09-26.md` §1 的 **A4 = ①**，其代价一栏写的就是「三处守卫改判据」。所以守卫改成按 **(owner, bundleSource) 二元组**判：`direct`、或 `npm` + `bundleSource: local`（同通道、同本地来源、同一份产物）⇒ 放行；`npm` **没有** `bundleSource`（从注册表正式装的）⇒ 照旧拒绝——"用内嵌副本修好一个已经发布的包"正是这条守卫要拦的事。
+
+**另外两条纪律**：
+
+- **不静默换通道**：本次若没能重跑包化（设置里关了 / pnpm 不在），归属**保持 `npm`**，不回落写成 `direct`。CLI 早就划了这条线（`dsh/install.mjs` → `directInstallProfile`：npm ⇒ direct 属于 `--force`）。平铺文件照常刷新，它们确实存在，所以 manifest 的 posture 清单仍是真话。
+- **红字只在用户主动要的时候出现**：拒绝现在带 `channelConflict` 标记，启动路径据此**只写日志**（设置页可见），真失败仍弹 `Notice`；设置页那两个按钮照旧显示原文，因为那才是用户要求重装的地方。
+
+**门禁**：断言 **41 → 51（+10）**。变异验证 3 条：①守卫判据退回只比 `owner` ⇒ **5 条红**（含 §7 二次启动）；②去掉"不降级"规则 ⇒ **1 条红**（`owner=direct`）；③两个自愈退回共用一个 `try` ⇒ **§8 两条红**。门禁本体（`check-bundle-recovery.mjs`，门禁名 `test: channel ownership anchor`）实测绿，重建的 `main.js` 与已认证产物**逐字节相同**；本条原记的 3 条变异验证本次复核未重跑。
+
+**⚠️ 更正（2026-10-14 复核）**：本节原写「恢复后 `npm test` **54/54 绿、零 SKIP**」，**复核不成立**——本机实测 **48/54 + 1 SKIP**。5 条红**全部与本条改动无关**：把本条改动 `git stash` 后，在它之前的 HEAD 上逐字复现——`test: panel routes` 61/62、`test: installer e2e`（16 条断言 + `notes-assistant.patch.yml` ENOENT）、`test: link server port+token stability`（`⑤ 真浏览器验证 | Chromium 没有暴露 page target`）、`test: agent preset mounts`（`ReferenceError: deployedIsBundle is not defined`）。SKIP 的是 `test: panel auth e2e`（环境不允许子进程写自身状态）。**「零 SKIP」这个断言本身就是错的读法**：那条套件在本机一直声明 SKIP、汇总也一直单独列出它——写成 54/54 且零 SKIP，等于把"跑不动"读成了"通过"（坑 69/98 同族）。其中 `test-agent-preset.mjs` 那条是**真缺陷**：`deployedIsBundle` 声明在第 145–163 行的块内，却在块外的第 285 行被引用 ⇒ 门禁在**它本该报错的那种形态**下抛异常，而不是报错。
+
+**诚实边界**：§7 需要本机有 pnpm；没有它时该节**大声 SKIP**（不假装通过），而不依赖 pnpm 的那两条（§4 判据 / §6b 不降级）照常跑。另：`check-bundle-recovery.mjs` 的 `HARNESS_PRELUDE` **手工镜像**模板顶层常量，本次新增 `NPM_CHANNEL` / `LOCAL_BUNDLE_SOURCE` 必须同步镜像——漏了就是每个用例 `NPM_CHANNEL is not defined`（实测：拿 HEAD 版门禁跑新版 `main.js`，6 条红）。
+
 ## 2026-10-05 · CHANGELOG 写法返工（第三次）：用户说明不是维护者细账（**已修正**）
 
 **用户的话**：「发布摘要版的 changelog 写得不好，要像 0.7.8 那样简洁，不要说太多关于修改过程的细节，只要说清楚改了什么就好」。

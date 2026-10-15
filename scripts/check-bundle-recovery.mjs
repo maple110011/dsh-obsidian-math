@@ -163,6 +163,12 @@ const HARNESS_PRELUDE = [
   "const OWNER_MARKER = '.owner.json';",
   "const INSTALL_MANIFEST = '.install-manifest.json';",
   "const OWNER_CHANNEL = 'direct';",
+  // A4 (2026-10-14): the conflict guard now judges by the (owner, bundleSource) PAIR, so the two
+  // template-scope constants it reads must exist here too. This harness runs the SHIPPED
+  // `bootstrapDshConfig` SOURCE, so a missing binding is a ReferenceError at call time — not a
+  // skipped check, and not something a passing run would hide.
+  "const NPM_CHANNEL = 'npm';",
+  "const LOCAL_BUNDLE_SOURCE = 'local';",
   'function readOwnerMarker(path) {',
   "  try { return JSON.parse(readFileSync(path, 'utf8')); } catch { return null; }",
   '}',
@@ -446,6 +452,12 @@ const fakePlugin = (home, version = '0.7.8', settings = { bundleInstall: false }
     try { bootstrap(fakePlugin(home), false); } catch (error) { threw = error; }
     check('an npm-owned profile is NOT clobbered by the plugin bootstrap',
       threw !== null && /npm/.test(String(threw.message)), String(threw?.message ?? 'NO THROW').slice(0, 80));
+    // …and the refusal is TAGGED, because the startup path branches on it: an expected channel
+    // conflict goes to the log (the dsh side keeps working, so a red Notice on every launch is not
+    // actionable), while a genuine bootstrap failure must still be shown. A bare Error would force
+    // the plugin to choose between screaming on every start and swallowing real errors.
+    check('the refusal is tagged as a channel conflict (the startup path branches on it)',
+      threw?.channelConflict === true, String(threw?.channelConflict));
     // …but --force (the settings button) takes over, as the message promises.
     const forced = bootstrap(fakePlugin(home), true);
     const manifest = JSON.parse(readFileSync(join(profileRoot, '.install-manifest.json'), 'utf8'));
@@ -453,6 +465,47 @@ const fakePlugin = (home, version = '0.7.8', settings = { bundleInstall: false }
       forced.home === home && manifest.owner === 'direct', String(manifest.owner));
   } catch (error) {
     check('the conflict-guard case did not throw unexpectedly', false, String(error?.message ?? error));
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+}
+
+// ── 6b. the LOCAL-bundle state is NOT a conflict, and is never silently downgraded ────────────────
+//
+// The regression a user reported (2026-10-14): after a SUCCESSFUL local-bundle staging the manifest is
+// `npm` + `bundleSource: local` — written by this very bootstrap. The guard compared `owner` alone, so
+// the next launch rejected its own manifest: a red Notice on every Obsidian start, plus vault-template
+// self-heal silently dead behind the shared `try`. Both halves are asserted here.
+//
+// `bundleInstall: false` makes the bundle attempt fail WITHOUT needing pnpm, which is what lets this
+// case run on every machine — and it is precisely the "toolchain unavailable THIS launch" shape the
+// no-downgrade rule is about. The success-side idempotency is §7's second launch.
+{
+  const home = mkdtempSync(join(tmpdir(), 'wipe-localbundle-'));
+  try {
+    const profileRoot = join(home, 'profiles', PRESET_NAME);
+    mkdirSync(profileRoot, { recursive: true });
+    writeFileSync(join(profileRoot, '.install-manifest.json'),
+      JSON.stringify({ owner: 'npm', bundleSource: 'local', staging: '.dsh-math-memory', version: '0.7.8' }), 'utf8');
+
+    let threw = null;
+    let res = null;
+    try { res = bootstrap(fakePlugin(home, '0.7.8', { bundleInstall: false }), false); } catch (error) { threw = error; }
+    check('a LOCAL bundle profile is read as this bootstrap\'s own channel, not another channel\'s',
+      threw === null, String(threw?.message ?? 'ok').slice(0, 90));
+
+    const manifest = JSON.parse(readFileSync(join(profileRoot, '.install-manifest.json'), 'utf8'));
+    check('...and ownership is NOT silently downgraded to direct when the toolchain is unavailable',
+      manifest.owner === 'npm' && manifest.bundleSource === 'local',
+      `owner=${manifest.owner} source=${manifest.bundleSource}`);
+    check('...and the flat files it did refresh are the ones the manifest claims',
+      DIRECT_PROFILE_FILES.every((name) => manifest.posture.includes(name)),
+      manifest.posture.join(', '));
+    check('...and the notice says ownership stayed npm instead of claiming a flat install',
+      typeof res?.notice === 'string' && /ownership 保持 npm/.test(res.notice),
+      String(res?.notice ?? 'NO RESULT').slice(0, 90));
+  } catch (error) {
+    check('the local-bundle case did not throw unexpectedly', false, String(error?.message ?? error));
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
@@ -501,6 +554,21 @@ const fakePlugin = (home, version = '0.7.8', settings = { bundleInstall: false }
         overlay.includes('client-ui-memory-panel'));
       check('S4 (Obsidian): the notice says the plugin WILL appear in dsh\'s plugin page',
         typeof res.notice === 'string' && /会出现在 dsh 的「插件」页/.test(res.notice));
+
+      // ── the SECOND launch on the state the first one just created ─────────────────────────────
+      //
+      // The user-reported regression, and the one shape §1–6 cannot reach: they all run on a home
+      // whose first launch wrote `direct`, so ownership never changes channel underneath them. Before
+      // the A4 fix this was RED — the guard rejected the npm manifest it had written itself.
+      let second = null;
+      let secondThrew = null;
+      try { second = bootstrap(fakePlugin(home, '0.7.8', { bundleInstall: true }), false); } catch (error) { secondThrew = error; }
+      check('S4 (Obsidian): a SECOND bootstrap accepts the npm+local manifest it wrote itself',
+        secondThrew === null, String(secondThrew?.message ?? 'ok').slice(0, 90));
+      const manifest2 = JSON.parse(readFileSync(join(profileRoot, '.install-manifest.json'), 'utf8'));
+      check('S4 (Obsidian): ...and it stays npm+local and still bundled (idempotent, no channel flip)',
+        manifest2.owner === 'npm' && manifest2.bundleSource === 'local' && second?.bundled === true,
+        `owner=${manifest2.owner} source=${manifest2.bundleSource} bundled=${second?.bundled}`);
     } catch (error) {
       check('S4 (Obsidian): the bundle bootstrap did not throw', false, String(error?.message ?? error));
     } finally {
@@ -536,6 +604,25 @@ const fakePlugin = (home, version = '0.7.8', settings = { bundleInstall: false }
       rmSync(vHome, { recursive: true, force: true });
     }
   }
+}
+
+// ── 8. the STARTUP path consumes the tag, and no longer couples the two self-heals ────────────────
+//
+// §4 pins that the refusal is TAGGED, §6b/§7 pin what the bootstrap DECIDES. Neither can see the CALL
+// SITE, and that is where the user-visible half of the bug lived (2026-10-14): an unconsumed tag is
+// dead code and the red Notice comes right back, and the two self-heals sharing ONE `try` is what
+// silently killed vault-template self-heal whenever the bootstrap was refused. Asserted on the source,
+// the way `check-plugin-id.mjs` / `check-plugin-unload.mjs` do — the handler itself needs Obsidian.
+{
+  const template = readFileSync(join('obsidian', 'main.template.js'), 'utf8');
+  check('the startup path branches on the channel-conflict tag (an unconsumed tag would be dead code)',
+    /error\?\.channelConflict/.test(template));
+  const fromAutoInit = template.slice(template.indexOf('if (this.settings.autoInit)'));
+  const handler = fromAutoInit.slice(0, fromAutoInit.indexOf('if (this.settings.autoArchiveEpisodes)'));
+  const tryBlocks = (handler.match(/try \{/g) ?? []).length;
+  check('...and the two startup self-heals have their OWN try blocks (a refused bootstrap cannot kill vault self-heal)',
+    tryBlocks === 2 && /catch[\s\S]*bootstrapVaultTemplates\(this, false\)/.test(handler),
+    `${tryBlocks} try blocks`);
 }
 
 console.log(failed === 0

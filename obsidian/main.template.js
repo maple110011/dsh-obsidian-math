@@ -2091,6 +2091,10 @@ function ensureObsidianPatch(plugin, location) {
 const OWNER_MARKER = '.owner.json';
 const INSTALL_MANIFEST = '.install-manifest.json';
 const OWNER_CHANNEL = 'direct';
+/** The channel a successful local-bundle staging claims — same two values the CLI writes. */
+const NPM_CHANNEL = 'npm';
+/** `bundleSource` value meaning "materialized from a directory here", not fetched from the registry. */
+const LOCAL_BUNDLE_SOURCE = 'local';
 // What a profile needs: the preset body files (dsh >= 0.1.7 resolves a relative row's `name:`
 // against the profile directory) plus the scaffold — BOTH from `dsh/preset/profile-contract.mjs`,
 // injected at build time by `scripts/build-obsidian.mjs` via the `__PROFILE_CONTRACT_JSON__`
@@ -2121,8 +2125,35 @@ function bootstrapDshConfig(plugin, force = false) {
   // silently taken over. That directory is no longer WRITTEN by this bootstrap.
   const existing = readOwnerMarker(join(profileRoot, INSTALL_MANIFEST))
     ?? readOwnerMarker(join(home, '.agent-presets', PRESET_NAME, OWNER_MARKER));
-  if (!force && existing !== null && existing.owner !== undefined && existing.owner !== OWNER_CHANNEL) {
-    throw new Error(`dsh 配置由「${existing.owner}」通道安装。请先运行 dsh-math-memory uninstall 移除，或点「强制重装 dsh 配置」接管。`);
+
+  // WHICH OWNERS THIS BOOTSTRAP MAY PROCEED OVER — the (owner, bundleSource) PAIR, not `owner`
+  // alone (decision A4, `docs/pending-decisions-2026-09-26.md` §1: "keep the two values + add
+  // `bundleSource: local`", whose stated cost is "three guards change their criterion").
+  //
+  //   `direct`                      → the flat channel, this function's own fallback.
+  //   `npm` + `bundleSource: local` → the LOCAL bundle route: `.dsh-math-memory` materialized from
+  //                                   a directory + `dsh plugin add file:<that dir>`. Written by
+  //                                   THIS function when it succeeds (see the manifest write below)
+  //                                   and by the CLI's `--direct`. Same channel, same local origin,
+  //                                   same product ⇒ re-running is the intended self-heal.
+  //   `npm` WITHOUT `bundleSource`  → a registry install. Still refused: repairing it from this
+  //                                   embedded copy would silently revert a published package.
+  //
+  // WHY the pair is load-bearing (user-reported 2026-10-14): judging by `owner` alone made this
+  // guard reject the very manifest the previous launch had written, so EVERY later start threw a red
+  // Notice — and because the caller kept `bootstrapVaultTemplates` behind the same `try`, vault
+  // self-heal died with it, silently. Pinned by `scripts/check-bundle-recovery.mjs` §7.
+  const existingOwner = typeof existing?.owner === 'string' ? existing.owner : null;
+  const sameChannel = existingOwner === OWNER_CHANNEL
+    || (existingOwner === NPM_CHANNEL && existing.bundleSource === LOCAL_BUNDLE_SOURCE);
+  /** True when this launch repairs a profile the local bundle route already owns (see above). */
+  const upgradedFromLocalBundle = existingOwner === NPM_CHANNEL && existing.bundleSource === LOCAL_BUNDLE_SOURCE;
+  if (!force && existingOwner !== null && !sameChannel) {
+    const conflict = new Error(`dsh 配置由「${existingOwner}」通道安装。请先运行 dsh-math-memory uninstall 移除，或点「强制重装 dsh 配置」接管。`);
+    // Tagged so the STARTUP path can stay quiet — the refusal is expected and not actionable on
+    // every launch (the dsh side keeps working) — while the settings buttons still show it verbatim.
+    conflict.channelConflict = true;
+    throw conflict;
   }
 
   // ── 机会式包化（A′ S4，Obsidian 半个，2026-09-26）─────────────────────────────────────────────
@@ -2257,6 +2288,13 @@ function bootstrapDshConfig(plugin, force = false) {
     }
   }
 
+  // A profile that was ALREADY npm+local must not be downgraded to `direct` just because the
+  // toolchain is unavailable THIS launch (settings off / no pnpm): that would be a silent channel
+  // change, the one thing this guard exists to prevent — the CLI draws the same line
+  // (`dsh/install.mjs` → `directInstallProfile`: npm ⇒ direct belongs to `--force`). The flat files
+  // are still refreshed below, and they really exist, so the posture list still tells the truth.
+  const keepNpmOwner = bundleAttempt.staged || upgradedFromLocalBundle;
+
   // Record ownership so the npm bundle / CLI installer can detect this direct
   // install and skip (or be skipped by) it instead of silently clobbering. This
   // manifest is THE anchor (`dsh/host/channel-owner.mjs` → readChannelOwner); the
@@ -2265,8 +2303,8 @@ function bootstrapDshConfig(plugin, force = false) {
     // When the bundle route won, ownership is `npm` (it really was installed through `dsh plugin add`)
     // and the local origin is recorded — the same two fields the CLI writes, so `readChannelOwner`,
     // `dsh/host/index.mjs`'s guard and `status` all agree regardless of which side installed it.
-    owner: bundleAttempt.staged ? 'npm' : OWNER_CHANNEL,
-    ...(bundleAttempt.staged ? { bundleSource: 'local', staging: LOCAL_BUNDLE_DIR } : {}),
+    owner: keepNpmOwner ? NPM_CHANNEL : OWNER_CHANNEL,
+    ...(keepNpmOwner ? { bundleSource: LOCAL_BUNDLE_SOURCE, staging: LOCAL_BUNDLE_DIR } : {}),
     version: plugin.manifest?.version ?? '0.0.0',
     installedAt: new Date().toISOString(),
     profile: PRESET_NAME,
@@ -2293,7 +2331,15 @@ function bootstrapDshConfig(plugin, force = false) {
       + '想要在「插件」页里可见，请装好 dsh 与 pnpm 后重试，或改用 CLI：dsh-math-memory install --direct。'
       + '平铺形态本身完全可用（离线可用即它的目的），两条路互不冲突。';
 
-  return { home, written, notice, bundled, bundleReason: bundleAttempt.staged ? null : bundleAttempt.reason };
+  // Ownership can stay `npm` while this launch fell back to the flat write (see `keepNpmOwner`). The
+  // package is then STILL registered from the previous run, so the "installed flat this time" wording
+  // would be a claim the user cannot check. Say what actually happened instead.
+  const finalNotice = bundled || !upgradedFromLocalBundle
+    ? notice
+    : `本次没能重跑本地包化（原因：${bundleAttempt.reason}）—— 平铺文件已刷新，ownership 保持 npm，`
+      + '已登记的包没被动过（换通道要显式点「强制重装 dsh 配置」）。';
+
+  return { home, written, notice: finalNotice, bundled, bundleReason: bundleAttempt.staged ? null : bundleAttempt.reason };
 }
 
 function bootstrapVaultTemplates(plugin, force = false) {
@@ -3560,8 +3606,20 @@ class DshObsidianMathPlugin extends Plugin {
     window.addEventListener('unhandledrejection', this.onUnhandledRejection);
     if (this.settings.autoInit) {
       this.app.workspace.onLayoutReady(() => {
+        // TWO self-heals, TWO try blocks. They used to share one, so a refused dsh bootstrap (a
+        // profile owned by another channel) silently killed vault-template self-heal too — the vault
+        // half has nothing to do with profile ownership.
         try {
           bootstrapDshConfig(this, false);
+        } catch (error) {
+          // A channel conflict is an EXPECTED, non-actionable state: another channel owns the
+          // profile and the dsh side keeps working, so a red Notice on EVERY launch carries no
+          // information the user can act on. Log it (the settings page shows the log) and leave the
+          // verbatim message to the settings buttons, where the user actually asked for a reinstall.
+          if (error?.channelConflict) this.service?.appendLog(`[bootstrap] ${String(error)}`);
+          else new Notice(`dsh-math-assistant: ${String(error)}`);
+        }
+        try {
           bootstrapVaultTemplates(this, false);
         } catch (error) {
           new Notice(`dsh-math-assistant: ${String(error)}`);
