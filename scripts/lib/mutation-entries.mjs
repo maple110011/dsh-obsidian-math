@@ -208,5 +208,23 @@ export const MUTATION_ENTRIES = [
     to: 'const _copiedDelimiter = /^---\\r?\\n([\\s\\S]*?)\\r?\\n---/;\nexport const name = "note-tools";',
     gate: 'scripts/check-frontmatter-source.mjs',
     expect: 'COPY'
+  },
+  {
+    // The strongest guard in the repo: it really `import()`s the built package, so a missing module in
+    // the copied closure surfaces as an import error rather than a list mismatch.
+    label: 'client-panel package copy skips one module of the entry closure',
+    file: 'dsh/client-panel/install-into-profile.mjs',
+    from: '      copyFileSync(join(repo, rel), dest);',
+    to: '      if (!rel.endsWith("math-memory-workspace.mjs")) copyFileSync(join(repo, rel), dest);',
+    gate: 'scripts/check-client-package-layout.mjs',
+    expectAny: true
+  },
+  {
+    label: 'contract row-id list drops a row the patch layers really carry (PINNED-3)',
+    file: 'dsh/preset/profile-contract.mjs',
+    from: "  'math-memory-client-panel',",
+    to: "  'math-memory-client-panel-MISSING',",
+    gate: 'scripts/check-profile-contract.mjs',
+    expect: 'PINNED-3'
   }
 ];
