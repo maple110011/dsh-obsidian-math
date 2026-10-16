@@ -2192,6 +2192,33 @@ check('archive: a real memory card is still archived',
     && afterHit['.deepseek/memory/records/v-card.md']?.uses === 1
     && afterHit['.deepseek/memory/records/v-card.md']?.last_query === '版本测试',
     JSON.stringify({ reset: afterReset, hit: afterHit }));
+
+  // (d2) ATOMICITY, made observable (2026-10-15, found by a mutation sweep). Reverting the reset to a
+  // plain `writeFileSync` left the whole suite GREEN, because both writers produce identical CONTENT —
+  // what differs is what survives a crash. `writeFileAtomic` leaves a `.bak` holding the pre-write
+  // bytes; a plain write leaves none. That is the trace this asserts, and it is the only local way to
+  // see the difference without killing a process mid-write.
+  const bakPath = `${statsPath}.bak`;
+  let bakContent = null;
+  try { bakContent = JSON.parse(readFileSync(bakPath, 'utf8')); } catch { bakContent = null; }
+  check('stats protocol: the reset is ATOMIC (a `.bak` with the pre-reset bytes exists afterwards)',
+    bakContent !== null
+    && bakContent['.deepseek/memory/records/v-card.md']?.uses === 1 // the value BEFORE the reset
+    && !existsSync(`${statsPath}.tmp`), // the temp file was consumed by the rename
+    JSON.stringify({ bak: bakContent === null ? null : bakContent['.deepseek/memory/records/v-card.md'], tmp: existsSync(`${statsPath}.tmp`) }));
+
+  // (d3) The HIT WRITER stamps the version too (same sweep): removing `stats[RETRIEVAL_STATS_VERSION_KEY] = …`
+  // from `note-tools.mjs` also left the suite green, because the tests above always started from a file
+  // the audit had already versioned. Start from a file with NO stats at all, so the recorder is the only
+  // thing that can put the marker there.
+  rmSync(statsPath, { force: true });
+  recordRetrievalStats(versionRoot, ['.deepseek/memory/records/v-card.md'], '从零开始');
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const fromScratch = JSON.parse(readFileSync(statsPath, 'utf8'));
+  check('stats protocol: an unversioned/absent file written by note_recall gets the version stamp',
+    fromScratch.__schemaVersion__ === 1 && fromScratch['__meta__'].calls === 1
+    && fromScratch['.deepseek/memory/records/v-card.md']?.uses === 1,
+    JSON.stringify(fromScratch));
   rmSync(versionRoot, { recursive: true, force: true });
 }
 

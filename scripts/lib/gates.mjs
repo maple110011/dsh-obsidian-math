@@ -93,6 +93,14 @@ export const GATES = [
   // **不存在**的 `check-preset-declaration.mjs`，于是漂移只被 test-agent-preset 顺带看到。
   { name: 'check: preset declaration is current', args: ['scripts/build-preset-declaration.mjs', '--check'] },
   { name: 'check: frontmatter single source', args: ['scripts/check-frontmatter-source.mjs'] },
+  // The mutation list behind `scripts/qa/mutation-sweep.mjs`, shared as a module so this gate can see
+  // it. The sweep itself can never be a gate (it writes to tracked files and restores them — a crash
+  // would leave a mutated tree). What CAN be checked cheaply and read-only is that every mutation's
+  // `from` anchor still matches exactly once: otherwise the sweep reports ANCHOR-MISSING and verifies
+  // nothing, which is the "guard that stopped looking" failure this repo keeps paying for.
+  // 2026-10-15: the FIRST full run of that sweep found two guards blind to the defect they exist for
+  // (both now covered by an assertion, and both named via `fixedBy` in scripts/lib/mutation-entries.mjs).
+  { name: 'check: mutation anchors are live', args: ['scripts/check-mutation-anchors.mjs'] },
   { name: 'check: env vars vs docs/env-vars.md', args: ['scripts/check-env-vars.mjs'] },
   { name: 'check: doc constants (tools/papers)', args: ['scripts/check-doc-constants.mjs'] },
   // 手写计数不能落在 agent 的首读路径上：陷阱条数曾写「69」而实际 81，门禁总数曾写
