@@ -494,6 +494,16 @@ try {
     && !/MEMORY_ADMIN\.setSessionCapture\(/.test(built)
     && !/MEMORY_ADMIN\.setMemoryBudget\(/.test(built)
     && !/MEMORY_ADMIN\.setMemoryConfigFlag\(/.test(built));
+  // §4 P5b, the last mile: the audit computes `found` (before-writes vs after-writes) but for a while
+  // only the TESTS read it — a user opening the panel saw `auditHuman`, which describes the post-write
+  // vault, so "this pass archived these cards" was invisible where it mattered. Pinned as an artifact
+  // because the data path cannot be seen from the report: `state.audit` carries `found` transparently
+  // (`normalizeAuditForPanel` spreads the report), so only the RENDER step can go missing.
+  check('artifact: the panel renders what the audit CHANGED (reads audit.found, not just the post-state)',
+    /foundChangeSummary\(audit\)/.test(built)
+    && /audit\.found/.test(built)
+    && /found\.archivedByThisPass/.test(built)
+    && /dsh-memory-audit-changes/.test(built));
   check('artifact: that write path posts to loopback with the panel token',
     built.includes('http://127.0.0.1:${port}${path}') && built.includes("'x-dsh-token': token"));
 } finally {

@@ -271,5 +271,21 @@ export const MUTATION_ENTRIES = [
     to: '      unauthorizedOrigin: report.structural.unauthorizedOrigin,\n      originUnknown: report.structural.originUnknown,\n      usesMismatch: report.structural.usesMismatch\n    }',
     gate: 'scripts/test-memory.mjs',
     expect: 'the diff is the ARCHIVE effect'
+  },
+  {
+    // P5b's last mile: the report carried `found`, but only the TESTS read it — a user opening the panel
+    // saw only the post-write view, so "this pass archived these cards" was invisible where it mattered.
+    //
+    // ⚠️ The FIRST version of this entry mutated the wrong thing: it emptied the local
+    // (`const foundSummary = "";`), which leaves the call, the method definition and the `cls` string
+    // all present — so the artifact assertion passed and the sweep reported NOT-DETECTED. The defect the
+    // guard exists for is "renderBody never calls the summary", so the mutation removes the CALL.
+    label: 'the panel stops rendering what the audit changed (the summary is never called)',
+    file: 'obsidian/main.template.js',
+    from: '    const foundSummary = this.foundChangeSummary(audit);\n    if (foundSummary !== \'\') body.createDiv({ cls: \'dsh-memory-audit-changes\', text: foundSummary });',
+    to: '    // summary call removed for the mutation sweep',
+    gate: 'scripts/test-panel-routes.mjs',
+    expect: 'renders what the audit CHANGED',
+    rebuild: true
   }
 ];

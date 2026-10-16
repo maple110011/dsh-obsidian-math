@@ -3,6 +3,34 @@
 > **范围**：**整个仓库**，不只是记忆子系统（本文原名「记忆系统变更日志」、位于 `docs/memory/`，2026-09-11 提升到 `docs/changelog.md`——因为它的内容早已超出记忆子系统，而目录位置在说"这是记忆那摊事"）。
 > **与根 `CHANGELOG.md` 的分工**：根文件是**发布摘要**（每个版本面向用户「改了什么」）；本文是**维护者细账**（为什么这么改、排查过程、实测数字、被否决的方案）。**最新在上。**
 
+## 2026-10-15 · P5b 的最后一里：面板现在真的显示"本趟改了什么"（**已实现**）
+
+**(b) 落地后我发现它其实还没到用户眼前。** `report.found` 被算出来了、也随报告落进 `cache/memory-audit.json`，但**全仓只有测试在读它**：数据通路是通的（`normalizeAuditForPanel` 用 `{ ...audit, … }` 透传，`collectMemoryState` 返回完整 `audit`），**缺的是渲染**——用户体验到的仍是 `auditHuman`，而它描述的是**写回之后**的库：一张刚被归档的卡在里面就是"不存在"，读者无从知道数字是**因为本趟**动了。
+
+### 改了什么
+
+- `MemoryView.foundChangeSummary(audit)`：从 `audit.found` 生成一行"本次体检改动了 N 张卡：…（已移入 .deepseek/archive/，移动而非删除）"；
+- 在体检区、`auditHuman` 之下渲染（`cls: 'dsh-memory-audit-changes'`）。
+
+**两处刻意的限制**：
+- **只点名归档**。它是读者**必须**知道的那一项改动（它把卡移出库，可逆但是真移动）；`found.changed` 的其余字段都是它的后果，把字段名列出来是日志、不是信息；
+- **没有 `found` 就什么都不渲染**（2026-10-15 之前的 schema v2 报告没有这个字段），而不是显示"什么都没改"——后者会在旧报告上撒谎。
+
+### 验证
+
+- `test-panel-routes` **68 → 69**：`artifact: the panel renders what the audit CHANGED (reads audit.found, not just the post-state)`；
+- `foundChangeSummary` 的**边界逐个验过**（直接从模板抽出方法做独立求值）：无 `found` ⇒ `''`；`found` 但零改动 ⇒ `''`；1 张 ⇒ 点名；5 张 ⇒ 点名前 3 + "等 5 张"；`audit` 为 `null` ⇒ `''`；
+- **变异验证**：把那次**调用**删掉 ⇒ 该条红（见下）。
+- 文档计数 68 → 69 route（README 中英 + ARCHITECTURE + handoff）+ README 对重录。
+
+### 又一处"变异没长成守卫要抓的形状"（第四次，已记进清单注释）
+
+这条变异我**第一版写错了**：我把 `const foundSummary = "";`（清空局部变量），而守卫的四个探针（方法定义、方法里的 `audit.found`/`found.archivedByThisPass`、`cls` 字符串）**全都还在** ⇒ 断言照绿、扫描器报 `NOT-DETECTED`。**这个缺陷的形状是"`renderBody` 再也不调用那个摘要"**，所以变异改成**删掉调用**，随即红。
+
+**扫描清单 28 → 29 条，29/29 检出。**
+
+**验证汇总**：`test-panel-routes` 69/69；`test-memory` 478/478；全量门禁 **55/55**；`check-bundle-freshness` OK（`main.js` 911 549 B）；`check-mutation-anchors` ok（29 锚点）。
+
 ## 2026-10-15 · P5 按 (b) 落地：体检报告现在能说"我发现时是什么样、我做了什么"（**已实现**）
 
 **用户拍板选 (b)**，并明确"这个改动对用户影响不大，如果能实现解耦那是最好的"。于是 (b) 不是"跑两遍分析"，而是**给体检加一个真正纯观察的模式**，再由它派生"发现时 vs 写回后"的对照。

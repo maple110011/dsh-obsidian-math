@@ -3185,6 +3185,16 @@ class MemoryView extends ItemView {
         ? state.auditHuman
         : '（还没有体检记录：与助手对话后会自动生成。）'
     });
+    // What THIS pass changed (2026-10-15, coupling assessment §4 P5b). The audit's report describes the
+    // vault AFTER its own writes, so `auditHuman` above already reads as the post-write world: a card the
+    // pass just archived is simply absent from it. `audit.found` is the comparison the audit computes
+    // (found-before-write vs actual-after-write), which is the only place a reader can see that the
+    // numbers moved BECAUSE of this pass rather than because the vault was already like that.
+    //
+    // Rendered only when the pass actually changed something — on a vault that needed no work the two
+    // views agree and an empty "changed nothing" line would just be noise on every render.
+    const foundSummary = this.foundChangeSummary(audit);
+    if (foundSummary !== '') body.createDiv({ cls: 'dsh-memory-audit-changes', text: foundSummary });
     if (auditToday !== '') body.createDiv({ cls: 'dsh-memory-audit-time', text: `体检时间：${auditToday}` });
     const auditText = typeof state.auditText === 'string' ? state.auditText : '';
     if (auditText !== '') {
@@ -3204,6 +3214,31 @@ class MemoryView extends ItemView {
     // Diagnostics footer: always visible so an "empty" panel is self-explanatory.
     body.createDiv({ cls: 'dsh-memory-footer', text: `本面板读取的 vault：${this.vaultPath()} · 过滤: ${this.filter === '' ? '（无）' : this.filter}` });
     writeDebugLog('[memory-view] render done: ' + layers.map((layer) => `${layer.label} ${layer.cards.length}`).join(' / ') + ' / 备忘录 ' + memos.length + ' / 事件 ' + episodes.length);
+  }
+
+  /**
+   * One line naming what the last audit pass CHANGED, or '' when it changed nothing.
+   *
+   * `audit.found` (§4 P5b) = `{ archivedByThisPass, changed }`, where `changed` is a field-by-field diff
+   * of the audit run before its own writes vs after. Two deliberate limits:
+   *   · only ARCHIVE movement is spelled out. It is the one change a reader must know about, because it
+   *     takes a card out of the vault (reversibly — the file moves to `.deepseek/archive/`). The rest of
+   *     `changed` is a consequence of it, so listing field names would be a log, not information.
+   *   · older reports have no `found` at all (schema v2 before 2026-10-15), so an absent field renders
+   *     nothing rather than a misleading "changed nothing".
+   */
+  foundChangeSummary(audit) {
+    if (audit === null || typeof audit !== 'object') return '';
+    const found = audit.found;
+    if (found === null || typeof found !== 'object') return '';
+    const archived = Array.isArray(found.archivedByThisPass) ? found.archivedByThisPass : [];
+    if (archived.length === 0) return '';
+    const names = archived
+      .slice(0, 3)
+      .map((rel) => String(rel).split('/').at(-1).replace(/\.md$/, ''))
+      .join('、');
+    const more = archived.length > 3 ? ` 等 ${archived.length} 张` : '';
+    return `📦 本次体检改动了 ${archived.length} 张卡：${names}${more}——已移入 .deepseek/archive/（移动而非删除，可找回）。`;
   }
 
   /**
