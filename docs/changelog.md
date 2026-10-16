@@ -3,6 +3,52 @@
 > **范围**：**整个仓库**，不只是记忆子系统（本文原名「记忆系统变更日志」、位于 `docs/memory/`，2026-09-11 提升到 `docs/changelog.md`——因为它的内容早已超出记忆子系统，而目录位置在说"这是记忆那摊事"）。
 > **与根 `CHANGELOG.md` 的分工**：根文件是**发布摘要**（每个版本面向用户「改了什么」）；本文是**维护者细账**（为什么这么改、排查过程、实测数字、被否决的方案）。**最新在上。**
 
+## 2026-10-16 · 取证更正批次：Obelisk 的「Litestream / MCP」说法是错的 ＋ 登记惯例立规（**已实现**，纯文档）
+
+**触发**：为「要不要给插件引入 SQLite 存对话、能不能直接复用别人做好的」做取证时，发现本仓库对 Obelisk 的两条**"能确认"级**陈述都是错的；而 `docs/memory/obelisk-comparison.md` 已在 GitHub 上，社区插件索引把它标成了 **「the source of the Litestream claim」**——**别人在引用我们这条未经核实的说法**。同一轮还查出两处"指错章节"的引用与一处 arXiv id 写错。
+
+### 一、Obelisk：三条更正（按一手来源重核）
+
+**怎么查的**：本机实装 `@obelisk-apps/cli@0.2.6`（读 `dist/**`：`node:sqlite` 的 `DatabaseSync` ＋ `better-sqlite3` 回退、`schema.sql`、四个动词、**零 URL 零 `fetch`**）＋ 上游 `README` / `CONTEXT.md` / `schema.md` / ADR 索引 ＋ 本机已装的 docs-only skill `~/.agents/skills/obelisk`。
+
+1. **存储 ≠ SQLite + Litestream**。实际是**单个本地 SQLite 文件** ＋ WAL ＋ 跨进程 writer lease（`BEGIN IMMEDIATE` on `writer.lock.sqlite`）；检索是 **FTS5**。上游文档全无 Litestream·S3·复制·备份字样，旧说法的唯一出处是一篇第三方文章（`it-boltwise.de`）。**影响不只是措辞**：对照表里「**跨机备份**」这一栏是凭空的，而它当时是"部分追（只动缓存层）"这个结论的论据之一。
+2. **不是 MCP server**。它是 daemon-free CLI ＋ docs-only skill；上游 `CONTEXT.md` 原话：「CLI and a **future** MCP server are transports over this same shape」。**影响**：`plugin-family-assessment` 的形态决策树第 1 步（"外部已有 MCP server ⇒ 一行 config 零代码"）**对 Obelisk 不成立**；官方 dsh 集成（ADR-0012）是**插件自带 skill ＋ 让模型用 Bash 工具跑 `obelisk --query`** ⇒ 它在**不挂 shell 的 fail-closed preset 里够不着**（`dsh/preset/agent.cordis.yml:12-13`）。
+3. **无 embedding**（"推断、未核实"里的一半可以关掉）。schema 无向量表/列、无 `sqlite-vec`；glossary 把 "vector memory" 列为避免用词。
+
+**同轮补记两条对判断有用的事实**（进 `references.md` §11 第 5 条与许可行）：它**分层与我们同构**（会话证据＝可重建的派生索引；记忆层明写"`path` 的 markdown 才是持久记忆，`summary` 只是紧凑检索面"），且检索文本与工具 JSON **截断 10k 字符** ⇒ **它本身不是事实源**；许可是 **AGPL-3.0-only** ⇒ 可当外部程序用，**不可 vendor**（本仓库 dsh 侧是 MIT，AGPL §13 有网络提供源码义务）。
+
+### 二、两处"指错章节"的引用（会制造重复讨论）
+
+`literature/reading/verymathOrg2026.md` 与 `literature/reading/wangMemForestEfficientAgent2026.md` 都写「把『已评估、不采纳』**记进 `docs/handoff.md` §7**」。但 §7 是**「未做 / 下一步候选」**（表头 `项 | 说明 | 优先级`，装着"待决（最高）"这类**开放**项）——**把已关闭的决定写进去，下一个人会当成未处理项重捡**，正是这两句话想防的事。已改指 **§5「用户决策记录（不要推翻）」**（lemmalog 先例就在 §5）。
+
+### 三、arXiv id 写错一处
+
+Louck 那篇在 `docs/memory/design.md:180` 与本文 2026-10-01 那条 `origin` 条目里写作 **2606.34591**，而卡片 frontmatter 的 `doi`/`url`、`literature/reading/louckSecuringLLMAgentLongTerm2026.md:7`、`library.bib:557-565` 三处都是 **2606.24322**。四处对两处 ⇒ 统一为 **2606.24322**。历史条目只改数字、不加注（更正记录就在本节）。
+
+### 四、立一条登记惯例（补上文档自己承认的缺口）
+
+**缺口**：本仓库对"从外部系统/仓库引入的机制"**没有登记惯例**——由文档自己写下（`literature/cards/yangOptSkillsLearningGeneralizable2026.md:38`、`literature/notes/improvement-details-2026-09-17.md:452`），且第 10 项长期挂着"未做"。后果是决策散落在**五个地方**（`handoff.md` §5 / `design-intake-*-§3` / `references.md` 的"不适用"段 / `plugin-family-assessment` §3.1 台账 / `pending-decisions-*`），**谁都不是权威**。
+
+**新规矩**（写进 `handoff.md` §5）：引入外部系统/机制 = ① 一份专项评估文 `docs/<tool>-assessment-<date>.md`（先例 `lemmalog-assessment-2026-10-01.md`）＋ ② `handoff.md` **§5** 一行决策记录；**不要记进 §7**。`improvement-details-2026-09-17.md` 第 10 项据此收口，并记录一处**刻意偏离**：未照抄 `SOURCES.md` 的"快照 commit"字段——本仓库登记的是**机制/结论的采纳与否**（可复核的是评估文里的出处与证据强度），不是二进制来源。
+
+### 五、顺带修掉一处过期状态
+
+`obelisk-comparison.md` 头部写「已定案，**实现中**」，而该文 §7 早已列 0.7.3 三项全 ✅。改为「已定案，**已实现**（0.7.3）」。发现同类"状态页眉过期"是这份仓库重复踩过的坑（2026-09-26 的核实 sweep 就改掉过 3 份）。
+
+### 六、`ctx.sessionQuery` 可达性探针（只读，**未实测**）
+
+**问题**：能否用 dsh 自带的 `ctx.sessionQuery` 替掉 preset/host **两份手写的会话日志扫描 + zstd 解码**（`math-memory.mjs:452` `decodeZstdSessionLog` ↔ `memory-admin.mjs` 的 `decodeSessionLog`——**`check-engine-sync.mjs` 里最后一对 `KNOWN_ESCAPES`**）与每轮指纹扫描（`cacheTtlMs: 0` ⇒ `math-memory.mjs:5020`）。
+
+**证据（读类型/声明，未运行任何探针）**：
+1. `sessionQuery` 是 Cordis **服务**：`dsh-session-query/lib/types/index.d.ts:23-27` 的 `declare module '@deepseek-ai/cordis' { interface Context { sessionQuery: SessionQueryEngine } }`，`:35` `class SessionQueryEngine extends Service`。
+2. 作用域**向下继承**：`dsh-scope/README.md:12`「Child scopes inherit ancestor contributions… **neither relationship works in reverse**」；`:73`「registration views inherit **DOWN** the chain (a child scope sees its ancestors' layers)」。
+3. preset 由 roster 挂在 **standing scope**（`dsh/preset/agent.cordis.yml:15-16`）⇒ 两个半都在**根的后代**上下文里。
+⇒ **可达性成立（推断，非实测）**；结论与最小首探、证伪条件已登记 `handoff.md` §7。
+
+**⚠️ 同轮查到一个更有用的红利**：`dsh-base` 与 `dsh-web-app` 都以 **`openAt: never`** 挂 `session-query-sqlite`（`dsh-base/cordis.patch.yml:143-153`、`dsh-web-app/cordis.patch.yml:27-30`，两个 profile 都未覆盖），而 `never` **只关掉 `searchSessions`/`searchEvents`**——**精确读 / 过滤 / trace 照常可用**。⇒ **替换手写扫描不必打开 SQLite 索引**（`listSessions` / `filterSessions({cwd})` / `filterEvents(id,{text})` 足够）；开 `openAt` 只为拿 FTS5 排名。这把"要不要数据库"与"能不能别再手写解码器"**拆成了两个独立决定**——后者不依赖 P4。
+
+**未做**：本轮只改文档取证与登记惯例，**未改任何代码、未运行探针**；探针的结论与证伪条件见 `handoff.md` §7。
+
 ## 2026-10-15 · P5b 的最后一里：面板现在真的显示"本趟改了什么"（**已实现**）
 
 **(b) 落地后我发现它其实还没到用户眼前。** `report.found` 被算出来了、也随报告落进 `cache/memory-audit.json`，但**全仓只有测试在读它**：数据通路是通的（`normalizeAuditForPanel` 用 `{ ...audit, … }` 透传，`collectMemoryState` 返回完整 `audit`），**缺的是渲染**——用户体验到的仍是 `auditHuman`，而它描述的是**写回之后**的库：一张刚被归档的卡在里面就是"不存在"，读者无从知道数字是**因为本趟**动了。
@@ -637,7 +683,7 @@ ReferenceError: deployedIsBundle is not defined
 
 ### 一、`origin`：谁写的，与"验过没有"分开记（C7/N1）
 
-**缺口**：`hook.verified` 回答的是「验过没有」，而「**这话是谁说的**」根本没被记录。Louck（arXiv:2606.34591）
+**缺口**：`hook.verified` 回答的是「验过没有」，而「**这话是谁说的**」根本没被记录。Louck（arXiv:2606.24322）
 机检证明"以内容、或以内容可导出的血缘边为判决依据的信任信号可被洗白"（T1），要求"写入时绑来源"（T3）；
 我们的 `verified` 是**标签**——任何人（含模型）都能打，所以它从来不是 T1 要的那个"来源"。
 
@@ -4515,6 +4561,7 @@ iframe 的 6 个属性翻转精确对应**三次开合**（+3.6→12.7、+18.5�
 ## 2026-08 · Obelisk 对照与「捕获确定性」提案（obelisk-comparison.md，待拍板）
 
 - **背景**：调研成熟 agent 记忆系统 [Obelisk](https://github.com/tommy0103/obelisk)（SQLite+Litestream 的持久化活动记忆 + 确定性工作流），对照我们的数学语义记忆，定位最大差距。
+  > ⚠️ **2026-10-16 更正（原文不改写，只加此注）**：其中的 **Litestream** 说法是错的——Obelisk 无 S3 / 复制 / 备份机制，实际是单个本地 SQLite ＋ WAL ＋ writer lease。更正与证据见 `memory/references.md` §11、`memory/obelisk-comparison.md` §1。
 - **产出**：新建 `docs/memory/obelisk-comparison.md`（未改代码）：对照表 + 「捕获确定性钩子」具体方案——把「按需三写」补一个确定性会话落盘（复用已有 `$DSH_HOME/sessions/*.jsonl.zstd` 全量日志 → append 进 episodes），幂等 + 三触发候选（session-close 钩子 / Obsidian 启动 sweep / system-prompt 组装增量），评估为 P0。
 - **入库**：`references.md` §11 新增 Obelisk（URL、机制、映射、不适用部分）。
 - **登记**：`README.md` 导航/状态表、`handoff.md` §7 下一步候选同步。

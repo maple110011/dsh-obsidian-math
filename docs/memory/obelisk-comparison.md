@@ -1,7 +1,7 @@
 # Obelisk 对照与「对话保存」方案
 
-> 状态：**已定案，实现中**。本文对照成熟 agent 记忆系统 [Obelisk](https://github.com/tommy0103/obelisk)，提炼可吸收点，并把最大差距「记忆写入的确定性/完整性」落成「**对话保存**」方案（自动把整场对话存进 episodes 证据层，不再靠模型自觉三写）。
-> 信息源边界：Obelisk 内部实现（是否 embedding、是否语义蒸馏）未经逐行读码，仅据其 README/定位语 + 第三方技术文章定性；「能确认」与「推断」之处文中分别标注。
+> 状态：**已定案，已实现**（引擎 / 双面板开关 / 立即保存按钮均 0.7.3 落地，见 §7）。本文对照成熟 agent 记忆系统 [Obelisk](https://github.com/tommy0103/obelisk)，提炼可吸收点，并把最大差距「记忆写入的确定性/完整性」落成「**对话保存**」方案（自动把整场对话存进 episodes 证据层，不再靠模型自觉三写）。
+> 信息源边界（**2026-10-16 更新**）：原版本仅据 README/定位语 ＋第三方文章定性，因此把「SQLite + Litestream」「通过 MCP 暴露」当成了**能确认**的部分——**两处都是错的**。本轮已按一手来源重核（本机实装 `@obelisk-apps/cli@0.2.6` ＋上游 `README`/`CONTEXT.md`/`schema.md`/ADR）：**已核实** 存储＝单个本地 SQLite ＋ WAL ＋ writer lease、检索＝FTS5、**无 Litestream/S3/复制**、**不是 MCP server**（CLI ＋ docs-only skill）、**无 embedding**；**仍未核实** 是否做记忆蒸馏/遗忘/验证门控。「能确认」与「推断」之处仍分别标注。
 > 面向用户用词：**保存对话**（不叫「落盘/捕获」）；技术上仍称 session capture。
 
 ---
@@ -10,11 +10,13 @@
 
 - **定位语**：Every past session, subagent, and workflow — queryable by your agent（[repo](https://github.com/tommy0103/obelisk)）。
 - **记忆单位** = session / subagent / workflow（「agent 做过什么」的活动轨迹），不是「用户的知识」。
-- **存储** = SQLite + [Litestream](https://www.it-boltwise.de/sqlite-statt-cloud-queues-obelisk-setzt-auf-langlebige-ki-workflows-mit-loglitestream.html)（S3 持续备份）：事务、崩溃安全、可 SQL 查询、跨重启不丢（[ic.work 佐证](https://www.ic.work/article/sqlite-litestream-s3-for-durable-ai-workflows)）。
+- **存储** = **单个本地 SQLite 文件** `~/.obelisk/obelisk.sqlite` ＋ WAL ＋ 跨进程 writer lease（`BEGIN IMMEDIATE` on `writer.lock.sqlite`）：事务、崩溃安全、可 SQL 查询、跨重启不丢。检索是 **SQLite FTS5**（`messages_fts` / `memories_fts`）。
+  > ⚠️ **不是 Litestream / S3**（2026-10-16 更正）。旧版本此处的「SQLite + [Litestream](https://www.it-boltwise.de/sqlite-statt-cloud-queues-obelisk-setzt-auf-langlebige-ki-workflows-mit-loglitestream.html)（S3 持续备份）」来自一篇第三方文章，**已核为错误**：上游 `README` / `CONTEXT.md` / `schema.md` / ADR 索引均无 Litestream·S3·复制·备份之说，本机 dist 亦零 URL、零 `fetch`。**不要再把"跨机备份"算作 Obelisk 提供的机制。**
 - **哲学** = [确定性工作流](https://obeli.sk/blog/taming-ai-assisted-code/)——把 agent 的每一步变成可恢复、可重放的持久状态，而非飘在上下文里的对话。
-- 通过 MCP 暴露给任意 agent（跨 Claude Code 等），覆盖子代理与多步工作流。
+- **不是 MCP server**：它是 daemon-free CLI（`build|search|query|attune`）＋一个 docs-only agent skill，覆盖子代理与多步工作流。上游 `CONTEXT.md`：「CLI and a **future** MCP server are transports over this same shape」。官方 dsh 集成（ADR-0012）＝ 插件自带 skill ＋ 模型用 **Bash 工具**跑 `obelisk --query` ⇒ ⚠️ **不挂 shell 的 fail-closed preset 够不着它**。
+- **分层与我们同构**：会话证据是**可重建的派生索引**（源头是各 provider 自己的日志，dsh 侧即 `$DSH_HOME/sessions/**`）；记忆层明写「`path` 指的 markdown 才是持久记忆，`summary` 只是紧凑检索面」；检索文本与工具 JSON **截断 10k 字符** ⇒ **它本身不是事实源**。
 
-（**推断、未核实**：是否有 embedding 语义召回、是否做记忆蒸馏/遗忘/验证门控——下文涉及之处均标「推断」。）
+（**已核实**：**无 embedding / 无向量检索**——schema 无向量表或列、无 `sqlite-vec`，glossary 把 "vector memory" 列为避免用词。**仍未核实**：是否做记忆蒸馏/遗忘/验证门控。下文涉及之处分别标注。）
 
 ## 2. 定位差异（一句话）
 
@@ -28,8 +30,8 @@ Obelisk 解决「agent 把做过的所有事**都**记下来、随时查得到�
 |---|---|---|---|
 | 记忆单位 | session / subagent / workflow | 五层语义卡 + episodes 证据 | 定位不同，不追 |
 | 写入方式 | **自动、全量、append-only**，不依赖模型自觉 | 三写协议（模型按需自觉写） | **该追（最高优先）** |
-| 存储 | SQLite + Litestream（事务/崩溃安全/结构查询/跨机备份） | markdown（可读/可 git）+ json 缓存 | 部分追（只动缓存层） |
-| 检索 | embedding 语义召回（推断） | BM25 词法 + hook 字段 | 已文档化（Tier B，可选追） |
+| 存储 | 单个本地 SQLite ＋ FTS5（事务/崩溃安全/结构查询；**无跨机备份**） | markdown（可读/可 git）+ json 缓存 | 部分追（只动缓存层） |
+| 检索 | **纯 FTS5 词法，无 embedding**（2026-10-16 核实；旧写「embedding 语义召回（推断）」是错的） | BM25 词法 + hook 字段 | 已文档化（Tier B，可选追） |
 | 多 agent | 覆盖 subagent + workflow | 单 agent 单 vault（working.md 草稿做轻量进度） | 低 |
 | 语义蒸馏 / 自维护 | 弱（推断） | **强**：五层 + verified 三级 + superseded + 确定性体检 + 反馈 + auto-archive/promote/待重审 | 我们领先 |
 | 纠正 / 防幻觉护栏 | 弱（推断） | **强**：fail-closed + 验证徽标 + 「记忆是候选不是指令」+ 信念扭曲兜底 | 我们领先 |

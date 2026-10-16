@@ -177,7 +177,7 @@
 
 ### 5.2 来源（`origin`）与验证等级是**两件事**（2026-10-01 新增，C7/N1）
 
-> **来源与理由**：Louck（arXiv:2606.34591）机检证明「以内容、或以内容可导出的血缘边为判决依据的可信度信号可被洗白」（T1），要求「写入时绑来源 + 独立共证」（T3）。我们的 `hook.verified` 是**标签**——任何人（含模型）都能打；它回答的是「验过没有」，而用户真正需要的另一半「**这话是谁说的**」此前根本没有被记录。四篇文献的跨论文评估见 [`../../literature/notes/memory-fidelity-papers-2026-10-01.md`](../../literature/notes/memory-fidelity-papers-2026-10-01.md)，决策见 [`../pending-decisions-2026-09-26.md`](../pending-decisions-2026-09-26.md) §3.1 的 **C7=A**（只加字段 + 只显示不排序）。
+> **来源与理由**：Louck（arXiv:2606.24322）机检证明「以内容、或以内容可导出的血缘边为判决依据的可信度信号可被洗白」（T1），要求「写入时绑来源 + 独立共证」（T3）。我们的 `hook.verified` 是**标签**——任何人（含模型）都能打；它回答的是「验过没有」，而用户真正需要的另一半「**这话是谁说的**」此前根本没有被记录。四篇文献的跨论文评估见 [`../../literature/notes/memory-fidelity-papers-2026-10-01.md`](../../literature/notes/memory-fidelity-papers-2026-10-01.md)，决策见 [`../pending-decisions-2026-09-26.md`](../pending-decisions-2026-09-26.md) §3.1 的 **C7=A**（只加字段 + 只显示不排序）。
 
 - **字段**：卡片 frontmatter **顶格** `origin: agent | user | imported`；**缺席＝来源未知**（老卡不静默降级，照 §4.2 那条纪律）。
 - **谁写**：**只有每日体检写**（开关 `auditMaintainOrigin`，默认开，与 `auditMaintainLedger` 同形）。模型不可写、不可改；用户手改会被**报告**（见下）而不会被覆盖——`verified_by` 那条「静默改写用户手写值是最忌」的规则在这里同样适用。

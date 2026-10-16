@@ -111,14 +111,16 @@
 
 ## 11. Obelisk（开源系统，非论文）
 
-- 来源：https://github.com/tommy0103/obelisk ；作者博客 https://obeli.sk/blog/taming-ai-assisted-code/ ；第三方：https://www.it-boltwise.de/sqlite-statt-cloud-queues-obelisk-setzt-auf-langlebige-ki-workflows-mit-loglitestream.html
+- 来源：https://github.com/tommy0103/obelisk ；作者博客 https://obeli.sk/blog/taming-ai-assisted-code/ ；第三方（⚠️ **见下第 2 条：它的 Litestream 说法已核为错误，不可作为依据**）：https://www.it-boltwise.de/sqlite-statt-cloud-queues-obelisk-setzt-auf-langlebige-ki-workflows-mit-loglitestream.html
 - 定位：Every past session, subagent, and workflow — queryable by your agent。通用 agent 的**持久化活动记忆 + 确定性工作流**。
-- 核心机制（能确认）：
+- 核心机制（**2026-10-16 按一手来源重核**：本机实装 `@obelisk-apps/cli@0.2.6` ＋上游 `README` / `CONTEXT.md` / `schema.md` / ADR）：
   1. **记忆单位 = session / subagent / workflow**（「agent 做过什么」的活动轨迹），不是「用户的知识」。
-  2. **存储 = SQLite + Litestream（S3 备份）**：事务、崩溃安全、可 SQL 查询、跨重启不丢。
+  2. **存储 = 单个本地 SQLite 文件**（`~/.obelisk/obelisk.sqlite`）＋ WAL ＋ 跨进程 writer lease（`BEGIN IMMEDIATE` on `writer.lock.sqlite`）；检索用 **SQLite FTS5**（`messages_fts` / `memories_fts`）。⚠️ **无 Litestream / 无 S3 / 无任何复制备份机制**——上游 `README`、`CONTEXT.md`、`schema.md`、ADR 索引均无此词，本机 dist 亦零 URL、零 `fetch`。旧版本此处写的「SQLite + Litestream（S3 备份）」**来自一篇第三方文章（it-boltwise.de），是错的，勿再引用**。
   3. **自动、全量、append-only 捕获**，不依赖模型自觉写。
-  4. 通过 MCP 暴露给任意 agent（跨 Claude Code 等）。
-- （推断、未核实：是否有 embedding 语义召回、是否做记忆蒸馏/遗忘/验证门控。）
+  4. **不是 MCP server**：它是 daemon-free CLI（`build|search|query|attune`）＋一个 docs-only agent skill。上游 `CONTEXT.md` 原话：「CLI and a **future** MCP server are transports over this same shape」。官方 dsh 集成（ADR-0012）走**插件自带的 skill ＋让模型用 Bash 工具跑 `obelisk --query`** ⇒ ⚠️ **在不挂 shell 的 fail-closed preset 里够不着**（`dsh/preset/agent.cordis.yml:12-13`）。
+  5. **分层与我们同构**：会话证据是**可重建的派生索引**（watcher ＋ `index_state` 游标 ＋ `build` 动词；源头是各 provider 自己的日志，dsh 侧即 `$DSH_HOME/sessions/**`），记忆层则明写「`path` 指的 markdown 才是持久记忆，`summary` 只是紧凑检索面」。检索文本与工具 JSON **截断 10k 字符** ⇒ **它本身不是事实源**。
+- 许可：**AGPL-3.0-only** ⇒ **可当外部程序用，不可 vendor 进本仓库**（本仓库 dsh 侧是 MIT；AGPL §13 有网络提供源码的义务）。官方 dsh 插件镜像 `tommy0103/obelisk-dsh-plugin` 同为 AGPL-3.0。
+- （**已核实**：**无 embedding、无向量检索**——schema 无向量表/列、无 `sqlite-vec`，glossary 甚至把 "vector memory" 列为避免用词。**仍未核实**：是否做记忆蒸馏/遗忘/验证门控。）
 - 与我们的映射：我们靠三写协议（模型按需自觉写 episodes）会漏记；而 `$DSH_HOME/sessions/*.jsonl.zstd` 其实已有全量会话日志（dialogue index 在扫它）——离「全量保存」只差把日志确定性写进 episodes。
 - 吸收落点：见 `docs/memory/obelisk-comparison.md`——「自动保存对话」（0.7.3 已实现引擎：整场对话、尾截断、seq 增量、vault 过滤、`sessionCapture` 开关）。
 - 不适用的部分：SQLite 替换 markdown（vault 文件是特性不是缺陷）；多 agent/子代理记忆；「活动轨迹全量可回放」本身（我们要的是语义蒸馏，不是操作日志）。
