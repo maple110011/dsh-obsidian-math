@@ -200,6 +200,19 @@
 
 ## 4. 解耦路线（按 收益 ÷ 成本 排序）
 
+**⚠️ 执行状态（2026-10-15 起按本文顺序动手，每步一次 commit；这是本节的现行状态，别照建议的顺序重新开工）**
+
+| 本文建议 | 状态 | 提交 |
+|---|---|---|
+| §6.1 门禁回归（`deployedIsBundle`） | ✅ 已修 | `8cd48f6` |
+| P2 契约去幻觉——**`panelRoutes`** + 客户端第 4 份副本 | ✅ 已落地（`check-profile-contract` `3 read+7 pinned` → `4 read+6 pinned`；`test-panel-routes` 62 → 65） | `3b9fe2d` |
+| P2 契约去幻觉——**`overlayRows`** | ⬜ **未做**：要让 `notes-assistant.patch.yml` 的三行成为生成物（与 preset 声明同一套生成器形状）才叫真权威 | — |
+| P3 数据契约 B+D（版本字段 + 未知版本拒绝改写） | ✅ 已落地（`retrieval-stats` / `hook-history` 带 `__schemaVersion__`；`test-memory` 457 → 460） | `5b616ce` |
+| P4 `retrieval-stats` 双写者协议 | ✅ 已落地（重置改原子写；协议写成两处契约注释；460 → 461） | `583a5e6` |
+| P5 拆 `buildAuditReport` | 🟡 **第一步已落地**：`makeCardWriter` 接缝（注入 deferred 写者 ⇒ 卡片零写盘且报告仍完整；461 → 463）。**未做**：把 1 537 行函数劈成"纯报告 + 写回"（归档那一刀会改变体检自己的输出，需要单独的对照断言） | `35edc72` |
+| J1=B 退役 Obsidian 侧嵌入 loader | 🟡 **第一刀已落地**：`probeService` 移出 loader、注入面少一项 `http`（导出 23 → 22）；顺带修掉守卫自身的"标记歧义"与"哨兵硬编码"两处缺陷 | `587d014` |
+| J1=B 剩余 | ⬜ ① 内存面板**读路径**改异步经 `/memory-panel/state` + 订阅 vault 变更刷新（`renderBody` 是同步的，这是真成本）；② `/feedback` 写入改走面板路由；③ 其 CSRF 守卫与 `test-link-server.mjs` 抽取夹具跟着改。三件做完 loader 才能整体删除 | — |
+
 **排序依据**：① 是否解锁家族化；② 是否消除**静默**故障面（静默 > 报错，这是本仓库自己反复踩的形态）；③ 改动面是否可独立验证；④ 是否会与旧路线图重复。
 
 ### 第 0 档 — 当场可做（建议今天就做）
