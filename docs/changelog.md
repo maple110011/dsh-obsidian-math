@@ -3,6 +3,26 @@
 > **范围**：**整个仓库**，不只是记忆子系统（本文原名「记忆系统变更日志」、位于 `docs/memory/`，2026-09-11 提升到 `docs/changelog.md`——因为它的内容早已超出记忆子系统，而目录位置在说"这是记忆那摊事"）。
 > **与根 `CHANGELOG.md` 的分工**：根文件是**发布摘要**（每个版本面向用户「改了什么」）；本文是**维护者细账**（为什么这么改、排查过程、实测数字、被否决的方案）。**最新在上。**
 
+## 2026-10-15 · 第 6 步第一刀：把 `probeService` 移出嵌入 loader（**已实现**）
+
+**来源与目标**：J1=B（退役 Obsidian 侧嵌入 loader）的第一小步。loader 的 23 个导出里，`probeService` 是**唯一当初没有理由待在体内**的那个——它进体内只因"体内能拿到 `http`"（注释原文如此），而 `obsidian/main.template.js` 顶层本来就 `const http = require('http')` 给反代用。把它搬出去，同时让 loader 的**注入参数表少一项**（`http` 不再注入），是本仓库"减少注入面"的直接收益。
+
+**改了什么**
+
+1. `obsidian/main.template.js`：`probeService` 从 `new Function` 的体内**移到模板作用域**（紧邻反代），`probeServiceStatus` 改成一行薄包装；loader 的 `return { … }` 去掉它，`new Function(...)` 的参数表与实参表同时去掉 `http`。`main.js` 891 026 B（+176）。
+2. `scripts/check-embedded-loader.mjs`：**该守卫自己有两处结构性缺陷，被这次改动暴露并修掉**——
+   - **标记歧义**：`appendedHelper()` 用 `'    + `'` 找"体内追加的 helper"。模板里**本来就有别的地方**（HTML `<meta>` 构造器）是同样的缩进 + 反引号，helper 在时它只是**恰好最先出现**；helper 一删，守卫就撞上无关的那个、报"unterminated"。现在改成**标记与终止符一起匹配**（`/\n    \+ `([\s\S]*?)`;/`），只会命中追加惯用法，不存在时返回空串。
+   - **哨兵腐烂**：那个"锚点是不是最近的前一个 loader"的自检**硬编码** `probeService` 当哨兵。退役一个导出就会让自检假红——这与本仓库反复记录的"数字/名字写进守卫会腐烂"同族。现在哨兵取自**本次实际读到的 allowlist 的第一项**，不再硬编码。
+3. 新增模块级注释说明"为什么它以前在体内、现在不在"，以及**剩下那些导出各自需要什么归宿**（读路径去服务端、写路径去面板路由）之后 loader 才能整体退役。
+
+**验证**
+
+- `check-embedded-loader`：`loader injects 13 bindings`（原 14，少了 `http`）、`allowlist 22 symbols`（原 23）、`all 22 allowlisted symbols resolve`、两条自检均绿。
+- **变异验证**：把 `probeService` 塞回 allowlist（它已不在体内）⇒ 红，报 `ReferenceError: probeService is not defined`（即"名单与体内实际定义脱节"这件事仍然会被抓到）；恢复后绿。
+- 全量门禁 **54/54**；`check-embedded-writers` 绿。
+
+**剩余（第 6 步未完成的部分，如实列出）**：内存面板的**读路径**仍是同步、进程内读盘（`renderBody` → `collectMemoryState`），要改成异步经 `/memory-panel/state` + 订阅 vault 变更刷新；`/feedback` 的**写入**（`applyFeedback`/`archiveMemoryFile`）仍走进程内；`/feedback` 的 CSRF 守卫与 `test-link-server.mjs` 的抽取夹具都要跟着改。这三件做完，loader 才能整体删除。
+
 ## 2026-10-15 · 体检的"写回"变成一条可注入的接缝（**已实现，第一步**）
 
 **来源**：耦合度重测（[`docs/coupling-assessment-2026-10-15.md`](coupling-assessment-2026-10-15.md) §3 C1 的 F7 / §4 P5）实测：`buildAuditReport` 是**一个 1 537 行的单函数**，前半分析、后半**直接写盘**（hook 统计、`gain`、卡片 origin、归档移动、notation 块、账本、快照）。由此两件事既**说不清也测不了**：

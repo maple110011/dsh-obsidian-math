@@ -101,13 +101,27 @@ function loaderAllowlist(fnAt, text = template) {
     .filter(Boolean);
 }
 
-/** The `+ \`…\`` helper the template appends inside the evaluated body. */
+/**
+ * The appended in-body helper, or `''` when the template no longer appends one.
+ *
+ * ⚠️ 2026-10-15 (two lessons, both paid for):
+ *   1. The template NO LONGER appends a helper. Its only one was `probeService`, which lived inside the
+ *      evaluated body purely because it needed `http` — out of that body's lexical scope — while the
+ *      template already does `const http = require('http')` for the proxy. It now sits next to the
+ *      proxy, and the loader's parameter list lost `http`.
+ *   2. The old marker (`    + ` + backtick) is AMBIGUOUS: the template contains ordinary template
+ *      literals indented the same way (e.g. the HTML `<meta>` builder), so `indexOf(marker)` used to
+ *      find the helper only because it happened to come first. Removing the helper made it match an
+ *      unrelated backtick whose next `';` is far away, and the guard reported "unterminated" for a
+ *      template that was perfectly fine. The marker is now anchored together with its terminator, so
+ *      it can only match the appended-helper idiom.
+ *
+ * The scan is kept rather than deleted: if a helper is appended back into the body, this guard must
+ * still evaluate it, and a genuinely unterminated one must still fail loudly.
+ */
 function appendedHelper() {
-  const at = template.indexOf('    + `');
-  if (at < 0) throw new Error('appended loader helper not found in the template');
-  const end = template.indexOf('`\n    + \'\\nreturn {', at);
-  if (end < 0) throw new Error('appended loader helper is unterminated');
-  return template.slice(template.indexOf('`', at) + 1, end);
+  const match = /\n    \+ `([\s\S]*?)`;/.exec(template);
+  return match === null ? '' : match[1];
 }
 
 let params; let args; let allowlist; let helper; let fnAt;
@@ -252,7 +266,13 @@ else console.log(`all ${allowlist.length} allowlisted symbols resolve`);
       fail(`self-test: loaderCall() returned a non-integer fnAt (${JSON.stringify(synAt)}) — the allowlist anchor would search from the end of the template (the \`fnAt\` bug is back)`);
     } else {
       const synList = loaderAllowlist(synAt, synthetic);
-      if (!synList.includes('probeService') || synList.includes('syntheticOnlyAllowlistName')) {
+      // The sentinel is a symbol the REAL allowlist is known to carry — it must describe the
+      // memory-admin loader, not the synthetic one appended after it. `probeService` used to be the
+      // sentinel; it left the allowlist on 2026-10-15 (moved into the template next to the proxy), so
+      // the sentinel is now derived from the allowlist this run actually read instead of being a
+      // hard-coded name that rots with the next retirement.
+      const sentinel = allowlist[0];
+      if (synList.includes('syntheticOnlyAllowlistName') || !synList.includes(sentinel)) {
         fail(`self-test: the allowlist anchor is not the nearest PRECEDING loader — it resolved to [${synList.join(', ')}] instead of the memory-admin allowlist (the \`fnAt\` bug is back)`);
       } else {
         console.log('self-test: the allowlist anchor is the nearest preceding loader, not the last one');

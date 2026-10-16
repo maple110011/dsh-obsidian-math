@@ -173,20 +173,35 @@ const MEMORY_ADMIN = (() => {
     .replace(/^import\s*\{[^}]*\}\s*from\s*["']node:zlib["'];?\s*$/gm, '')
     .replace(/^import\s*\{[^}]*\}\s*from\s*["']\.\/engine-shared\.mjs["'];?\s*$/gm, '')
     .replace(/^export\s+/gm, '')
-    // probeService lives inside this evaluated body so `http` resolves here
-    // rather than in the template's own scope (the loader has no closure over
-    // template constants — see check-embedded-loader.mjs).
-    + `
+    // NOTE (2026-10-15): this body used to carry `probeService` because it needed `http`, which the
+    // template's own scope could not lend it. That function now lives in the template next to the
+    // proxy (same `http`), so the injected body is shorter and the loader's parameter list loses
+    // `http` — see `check-embedded-loader.mjs`, which pins both lists.
+    + '\nreturn { pathInside, frontmatterSpan, replaceFrontmatter, setHookField, setTopField, setCapturePolicyMode, applyFeedback, archiveMemoryFile, archiveOldEpisodes, parseMemoryFrontmatter, titleOf, daysSinceText, collectMemoryState, readAuditText, FEEDBACK_MESSAGES, runSessionCapture, countUncapturedSessions, readCaptureState, setSessionCapture, readSessionCaptureEnabled, setMemoryBudget, setMemoryConfigFlag };\n';
+  return new Function('existsSync', 'mkdirSync', 'writeFileSync', 'readFileSync', 'readdirSync', 'statSync', 'renameSync', 'join', 'dirname', 'zstdDecompressSync', 'openSync', 'readSync', 'closeSync', body)(
+    existsSync, mkdirSync, writeFileSync, readFileSync, readdirSync, statSync, renameSync, join, dirname, zstdDecompressSync, openSync, readSync, closeSync
+  );
+})();
+
 /**
- * Probe the local dsh web server with Node's http client. Do NOT use browser
- * \`fetch\` here: Obsidian's CSP can block renderer-side requests to
- * http://127.0.0.1, which previously made a healthy service look dead.
+ * Probe the local dsh web server with Node's http client. Do NOT use browser `fetch` here: Obsidian's
+ * CSP can block renderer-side requests to http://127.0.0.1, which previously made a healthy service
+ * look dead.
+ *
+ * ⚠️ MOVED OUT OF THE EMBEDDED LOADER (2026-10-15, coupling assessment §4 P5 first slice). It used to
+ * live INSIDE the evaluated body purely because that body is called with `http` as an argument while
+ * the template's own `http` binding was out of its lexical scope — the comment said so explicitly.
+ * The fix is not "inject http into the loader" (that grew the loader's injection surface, which
+ * `check-embedded-loader.mjs` pins): this file already does `const http = require('http')` at the top
+ * for the proxy, so the function belongs HERE. First export retired from the loader's allowlist; the
+ * remaining ones each need a real home (the read path goes to the server, the writers to the panel
+ * routes) before the loader itself can go.
  *
  * Returns a TRI-STATE, because "something answers on the port" is not the same
  * as "our dsh UI is usable":
  *   'ready'        — the index is served (HTTP 2xx), i.e. authenticated.
  *   'unauthorized' — HTTP 401: dsh >= 0.1.5 refuses the index without the
- *                    browser-session cookie minted from \`/?token=…\`. The
+ *                    browser-session cookie minted from `/?token=…`. The
  *                    service is alive; the iframe would show the 401 text.
  *   'down'         — nothing usable is listening.
  */
@@ -210,19 +225,9 @@ function probeService(port, timeoutMs = 1500) {
     });
   });
 }
-`
-    + '\nreturn { probeService, pathInside, frontmatterSpan, replaceFrontmatter, setHookField, setTopField, setCapturePolicyMode, applyFeedback, archiveMemoryFile, archiveOldEpisodes, parseMemoryFrontmatter, titleOf, daysSinceText, collectMemoryState, readAuditText, FEEDBACK_MESSAGES, runSessionCapture, countUncapturedSessions, readCaptureState, setSessionCapture, readSessionCaptureEnabled, setMemoryBudget, setMemoryConfigFlag };';
-  return new Function('existsSync', 'mkdirSync', 'writeFileSync', 'readFileSync', 'readdirSync', 'statSync', 'renameSync', 'join', 'dirname', 'zstdDecompressSync', 'openSync', 'readSync', 'closeSync', 'http', body)(
-    existsSync, mkdirSync, writeFileSync, readFileSync, readdirSync, statSync, renameSync, join, dirname, zstdDecompressSync, openSync, readSync, closeSync, http
-  );
-})();
 
-/**
- * Probe the dsh web index. Definition comes from the embedded loader above
- * (returned as `MEMORY_ADMIN.probeService`), because the loader has no closure
- * over template-scope bindings such as `http`.
- */
-const probeServiceStatus = (...args) => MEMORY_ADMIN.probeService(...args);
+/** Probe the dsh web index. Thin wrapper so call sites read as a status query. */
+const probeServiceStatus = (...args) => probeService(...args);
 
 const DEFAULT_SETTINGS = {
   port: 3180,
