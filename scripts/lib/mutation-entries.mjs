@@ -232,7 +232,7 @@ export const MUTATION_ENTRIES = [
     // writer still EDITED the vault (a report-only probe rewriting user content).
     label: 'promote writes the card directly again (bypasses the card-write seam)',
     file: 'dsh/preset/math-memory.mjs',
-    from: '      card.status = "active";\n      cardWriter.setStatusActive(card.filePath);',
+    from: '      card.status = "active";\n      effectiveWriter.setStatusActive(card.filePath);',
     to: '      const text = readFileSync(card.filePath, "utf8");\n      const block = frontmatterBlock(text);\n      if (block === null) continue;\n      const rewritten = setTopField(block, "status", "active");\n      if (rewritten !== block) writeFileSync(card.filePath, replaceFrontmatterBlock(text, rewritten), "utf8");',
     gate: 'scripts/test-memory.mjs',
     expect: 'promote (setStatusActive) goes through the writer'
@@ -240,9 +240,36 @@ export const MUTATION_ENTRIES = [
   {
     label: 'archive move bypasses the card-write seam (renames cards in a report-only pass)',
     file: 'dsh/preset/math-memory.mjs',
-    from: '    const archiveResult = cardWriter.moveToArchive(root, autoArchiveTargets);',
+    from: '    const archiveResult = effectiveWriter.moveToArchive(root, autoArchiveTargets);',
     to: '    const archiveResult = moveCardsToArchive(root, autoArchiveTargets);',
     gate: 'scripts/test-memory.mjs',
     expect: 'archive MOVE goes through the writer'
+  },
+  {
+    // P5b: `reportOnly` must be PURE. The origin ledger was the write this first version missed — an
+    // append-only first-sight ledger, so a stray write there makes the following real run read a
+    // `firstSeen` stamped by a run that changed nothing.
+    label: 'reportOnly stops suppressing the origin ledger write (the observation is no longer pure)',
+    file: 'dsh/preset/math-memory.mjs',
+    from: '  const originWritable = helpers.maintainOrigin !== false && !reportOnly;',
+    to: '  const originWritable = helpers.maintainOrigin !== false;',
+    gate: 'scripts/test-memory.mjs',
+    expect: 'a pure observation writes NOTHING'
+  },
+  {
+    label: 'reportOnly consumes the pending retrieval hits (stats reset not suppressed)',
+    file: 'dsh/preset/math-memory.mjs',
+    from: '        if (reportOnly) {\n          // §4 P5b: a pure observation must not CONSUME the pending hits',
+    to: '        if (false) {\n          // §4 P5b: a pure observation must not CONSUME the pending hits',
+    gate: 'scripts/test-memory.mjs',
+    expect: 'pending hits are NOT consumed'
+  },
+  {
+    label: 'compareWithFound leaks a run artifact (usesMismatch) into the diff',
+    file: 'dsh/preset/math-memory.mjs',
+    from: '      unauthorizedOrigin: report.structural.unauthorizedOrigin,\n      originUnknown: report.structural.originUnknown\n    }',
+    to: '      unauthorizedOrigin: report.structural.unauthorizedOrigin,\n      originUnknown: report.structural.originUnknown,\n      usesMismatch: report.structural.usesMismatch\n    }',
+    gate: 'scripts/test-memory.mjs',
+    expect: 'the diff is the ARCHIVE effect'
   }
 ];

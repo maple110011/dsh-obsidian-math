@@ -2597,9 +2597,52 @@ export function scanNoteClaims(root) {
  * candidates / unverified. Pure function of the vault's files — no model.
  */
 export function buildAuditReport(root, helpers) {
+  // ── §4 P5b: the "found" view, i.e. what this pass saw BEFORE its own writes ──────────────────
+  //
+  // The audit is one pass that analyses and writes back, so its report describes the POST-write vault
+  // (`sections.archived` is already gone from the live lists). `compareWithFound` runs the SAME pass
+  // once more as a pure observation (`reportOnly`) and attaches the difference, so a reader can tell
+  // "what the audit found" from "what the audit did". Opt-in per call site: it doubles the pass's
+  // file reads, so the daily job asks for it while unit tests do not.
+  //
+  // WHY THE TWO RUNS ARE COMPARABLE: `reportOnly` does not change what is COMPUTED — the merge,
+  // detection, sorting and all counts run identically; only the writes are skipped. So a field-by-field
+  // diff is meaningful, and the diff IS "what this pass changed". (Verified on a fixture whose vault
+  // needs no changes at all: the two reports come out identical.)
+  if (helpers !== null && typeof helpers === "object" && helpers.compareWithFound === true) {
+    const found = buildAuditReport(root, { ...helpers, compareWithFound: false, reportOnly: true });
+    const actual = buildAuditReport(root, { ...helpers, compareWithFound: false });
+    actual.found = summarizeFoundView(found, actual);
+    return actual;
+  }
   // The ONE card-write path for this pass (see `makeCardWriter`). A caller may inject its own through
   // `helpers.cardWriter` to observe the writes or to run the whole pass without touching the vault.
   const cardWriter = helpers.cardWriter ?? makeCardWriter();
+  // ── `reportOnly`: the pass computes everything and persists NOTHING (§4 P5b) ────────────────
+  //
+  // WHY THIS EXISTS. The audit is one pass that both analyses and writes back, so "what the vault
+  // looked like when the audit started" and "what the audit did to it" were only ever visible as ONE
+  // report describing the post-write state (see `sections.archived`: the cards are already gone from
+  // the live lists). Comparing the vault's two states then required guessing which findings came from
+  // where. With this flag the caller can run the SAME pass as a pure observation, then compare it with
+  // the real run — and the difference between the two reports IS "what this pass changed".
+  //
+  // It suppresses every write the pass would make: the four card writes (via a deferred `cardWriter`),
+  // the archive move, the retrieval-stats reset, the hook-history snapshot, the audit ledger and the
+  // notation block. It does NOT change what the pass COMPUTES, so the two reports are comparable field
+  // by field — only the consequences differ.
+  const reportOnly = helpers.reportOnly === true;
+  const effectiveWriter = reportOnly && helpers.cardWriter === undefined
+    ? {
+      ...cardWriter,
+      __deferred: true,
+      syncHookStats: () => true,
+      syncTopLevelStats: () => true,
+      setOrigin: () => true,
+      setStatusActive: () => true,
+      moveToArchive: () => ({ moved: [], failures: [] })
+    }
+    : cardWriter;
   const statsRead = readRetrievalStats(root);
   // An UNKNOWN schema version is not "no hits": the file was written by a newer engine (or was
   // hand-edited) and its shape cannot be trusted. Report that in the audit and treat the counts as
@@ -2792,7 +2835,10 @@ export function buildAuditReport(root, helpers) {
     }
     assignOrigin(card, observed);
   }
-  const originWritable = helpers.maintainOrigin !== false;
+  // §4 P5b: the origin ledger is append-only first-sight state, so a pure observation must not write
+  // it — writing would stamp `firstSeen` from a run that changed nothing, and a following real run would
+  // read that stamp as "the host already saw this then".
+  const originWritable = helpers.maintainOrigin !== false && !reportOnly;
   let originLedgerWritten = 0;
   let originLedgerFailed = false;
   if (originWritable && originRecords.length > 0) {
@@ -2817,15 +2863,15 @@ export function buildAuditReport(root, helpers) {
         if (next === null) continue;
         if (next !== text) {
           // Through the seam, like the stats and gain passes — a deferred writer must touch no card.
-          const landed = cardWriter.setOrigin(card.filePath, card.origin);
-          if (cardWriter.__deferred === true) {
+          const landed = effectiveWriter.setOrigin(card.filePath, card.origin);
+          if (effectiveWriter.__deferred === true) {
             if (landed === false) originWriteFailures.push(card.rel);
             continue;
           }
-          if (cardWriter.__deferred !== true && !landed) originWriteFailures.push(card.rel);
+          if (effectiveWriter.__deferred !== true && !landed) originWriteFailures.push(card.rel);
         }
         // Read back the byte-level claim instead of assuming the write landed.
-        if (cardWriter.__deferred !== true
+        if (effectiveWriter.__deferred !== true
           && (parseMemoFrontmatter(readFileSync(card.filePath, "utf8")).origin ?? "") !== card.origin) {
           originWriteFailures.push(card.rel);
         }
@@ -2878,13 +2924,13 @@ export function buildAuditReport(root, helpers) {
         // The write itself goes through the SAME seam as the stats pass — an injected writer is the
         // only write path. A deferred writer cannot be checked by reading the file back, so the
         // verdict rides on its return value instead.
-        const landed = cardWriter.syncHookStats(
+        const landed = effectiveWriter.syncHookStats(
           card.filePath,
           withStats ? card.uses : null,
           withStats ? card.lastUsed : null,
           card.gain
         );
-        if (cardWriter.__deferred === true ? landed === false : !landed) postconditions.statsFailures.push(card.rel);
+        if (effectiveWriter.__deferred === true ? landed === false : !landed) postconditions.statsFailures.push(card.rel);
       } catch {
         // best-effort: the audit reports usage sync failures; a missed verdict is
         // retried on the next run because `gain` is recomputed from the card itself.
@@ -2901,7 +2947,7 @@ export function buildAuditReport(root, helpers) {
         if (card.type === "strategy") {
           if (hasStat) mergedAny = true;
           postconditions.statsWrites += 1;
-          if (!cardWriter.syncTopLevelStats(card.filePath, card.uses, card.lastUsed)) postconditions.statsFailures.push(card.rel);
+          if (!effectiveWriter.syncTopLevelStats(card.filePath, card.uses, card.lastUsed)) postconditions.statsFailures.push(card.rel);
         } else if (hasStat) {
           // A card with neither a hook block nor top-level strategy stats has
           // nowhere to record the hits — and the reset below would zero them.
@@ -2917,11 +2963,11 @@ export function buildAuditReport(root, helpers) {
       // (see `writeGain` below) so that persisting it never depends on whether
       // usage statistics are being maintained. Passing it here too would rewrite
       // the same file twice per run.
-      if (cardWriter.__deferred === true) {
+      if (effectiveWriter.__deferred === true) {
         // A deferred writer wrote nothing, so the read-back postcondition cannot be evaluated; its
         // own return value is the verdict.
-        if (cardWriter.syncHookStats(card.filePath, card.uses, card.lastUsed) === false) postconditions.statsFailures.push(card.rel);
-      } else if (!cardWriter.syncHookStats(card.filePath, card.uses, card.lastUsed)) {
+        if (effectiveWriter.syncHookStats(card.filePath, card.uses, card.lastUsed) === false) postconditions.statsFailures.push(card.rel);
+      } else if (!effectiveWriter.syncHookStats(card.filePath, card.uses, card.lastUsed)) {
         postconditions.statsFailures.push(card.rel);
       }
     }
@@ -2949,12 +2995,20 @@ export function buildAuditReport(root, helpers) {
         //   · the reset is always a complete file (rename, never truncate);
         //   · the reset never drops `__schemaVersion__`;
         //   · an UNKNOWN version makes BOTH writers stand down rather than rewrite.
-        writeFileAtomic(join(root, RETRIEVAL_STATS_FILE), JSON.stringify(cleaned, null, 2));
-        const check = JSON.parse(readFileSync(join(root, RETRIEVAL_STATS_FILE), "utf8"));
-        postconditions.statsResetFailed = Number(check?.__meta__?.calls ?? -1) !== 0;
-        // The reset REWRITES the whole file, so re-assert the version we wrote: a drop here would
-        // silently downgrade the format for every later reader.
-        postconditions.statsVersionLost = check?.[RETRIEVAL_STATS_VERSION_KEY] !== RETRIEVAL_STATS_SCHEMA_VERSION;
+        if (reportOnly) {
+          // §4 P5b: a pure observation must not CONSUME the pending hits — the merge above already
+          // reflected them in the report, so skipping only the whole-file reset keeps a following real
+          // run from losing them and keeps the two runs comparable.
+          postconditions.statsResetFailed = false;
+          postconditions.statsVersionLost = false;
+        } else {
+          writeFileAtomic(join(root, RETRIEVAL_STATS_FILE), JSON.stringify(cleaned, null, 2));
+          const check = JSON.parse(readFileSync(join(root, RETRIEVAL_STATS_FILE), "utf8"));
+          postconditions.statsResetFailed = Number(check?.__meta__?.calls ?? -1) !== 0;
+          // The reset REWRITES the whole file, so re-assert the version we wrote: a drop here would
+          // silently downgrade the format for every later reader.
+          postconditions.statsVersionLost = check?.[RETRIEVAL_STATS_VERSION_KEY] !== RETRIEVAL_STATS_SCHEMA_VERSION;
+        }
       } catch {
         // best-effort; a failed reset only re-inflates counts, never breaks boot
         postconditions.statsResetFailed = true;
@@ -2972,7 +3026,9 @@ export function buildAuditReport(root, helpers) {
 
   // Hook usage history (panel trend): one snapshot per day per hook card, with
   // the merged uses — trends must reflect the final post-merge numbers.
-  postconditions.hookHistoryWritten = writeHookHistory(root, cards);
+  // Skipped in `reportOnly`: the snapshot is derived state, and writing it would both make the
+  // observation non-pure and add a second snapshot for the same day (the real run writes its own).
+  postconditions.hookHistoryWritten = reportOnly ? true : writeHookHistory(root, cards);
 
   // ── structural integrity checks (retrieval v3 S6) ──────────────────────────
   // The three-write protocol is model-executed; these deterministic checks give
@@ -3442,7 +3498,7 @@ export function buildAuditReport(root, helpers) {
       // promotion instead of performing it. `card.status` is updated in memory either way: the report
       // must describe the pass's DECISION, which is the whole point of a no-write probe.
       card.status = "active";
-      cardWriter.setStatusActive(card.filePath);
+      effectiveWriter.setStatusActive(card.filePath);
     } catch {
       // best-effort
     }
@@ -3485,7 +3541,7 @@ export function buildAuditReport(root, helpers) {
   let archiveFailures = [];
   if (helpers.autoArchive === true && autoArchiveTargets.length > 0) {
     // Through the seam: a deferred writer observes the archive decision and leaves the vault alone.
-    const archiveResult = cardWriter.moveToArchive(root, autoArchiveTargets);
+    const archiveResult = effectiveWriter.moveToArchive(root, autoArchiveTargets);
     archived = archiveResult.moved;
     archiveFailures = archiveResult.failures;
   }
@@ -3630,7 +3686,11 @@ export function buildAuditReport(root, helpers) {
     root,
     actionableAuditEntries(sections, ledgerHints),
     today,
-    { enabled: helpers.maintainLedger !== false }
+    // In `reportOnly` the ledger is fully disabled: it is APPEND-ONLY state keyed by day, so a pure
+    // observation that wrote to it would both change what the next real run sees as "already carried"
+    // and make the observation un-repeatable. The summary below still reports what the real run would
+    // find (`todayNew` comes from the same computation).
+    { enabled: helpers.maintainLedger !== false && !reportOnly }
   );
   postconditions.ledgerFailures = ledgerResult.failures;
   const ledgerSummary = {
@@ -3659,7 +3719,7 @@ export function buildAuditReport(root, helpers) {
   // The notation sync has its OWN kill switch (`auditMaintainNotation`), independent of
   // whether the scan runs: a user who does not want the audit writing into
   // `notation.md` should still get the findings reported, and vice versa.
-  const notationSync = syncNotationBlock(root, noteHygiene.notation, today, helpers.maintainNotation !== false);
+  const notationSync = syncNotationBlock(root, noteHygiene.notation, today, helpers.maintainNotation !== false && !reportOnly);
   // NOT pushed here: `warnings` is declared further down, and pushing before it exists
   // throws "Cannot access 'warnings' before initialization" — the same trap the
   // corroboration-failure warning hit. It is pushed inside the warnings block below.
@@ -4214,6 +4274,67 @@ export function buildAuditReport(root, helpers) {
 const HOOK_HISTORY_FILE = join(CACHE_DIR, "hook-history.json");
 const HOOK_HISTORY_MAX_POINTS = 30;
 const HOOK_HISTORY_MAX_CARDS = 500;
+/**
+ * The "found vs actual" summary attached by `compareWithFound` (§4 P5b).
+ *
+ * Deliberately NOT the whole second report: a caller that wants every field can ask for it directly
+ * with `buildAuditReport(root, { ..., reportOnly: true })`. What a reader of the daily report needs is
+ * the ANSWER to "what did this pass change?", so this carries the changed counts plus the named
+ * before/after lists, and nothing that would double the report's size for no reason.
+ *
+ * `changed` is a field-by-field diff of the two runs. Two fields differ for a REASON rather than a
+ * finding, and are handled explicitly:
+ *   · `generatedAt` — a timestamp of the second run, not a fact about the vault;
+ *   · `status`/`warnings` — the found run legitimately reports `degraded` when a real write could not
+ *     be confirmed (there was no write to confirm), so its warnings are NOT "what changed". Reporting
+ *     them as a diff would be the probe artifact this comparison exists to avoid (measured: it added
+ *     5 spurious fields to the diff on the fixture).
+ */
+function summarizeFoundView(found, actual) {
+  const pick = (report) => ({
+    counts: report.counts,
+    decisions: report.decisions,
+    sections: {
+      archived: report.sections.archived.map((item) => item.rel),
+      autoArchiveTargets: report.sections.autoArchiveTargets.map((card) => card.rel),
+      unused: report.sections.unused.map((card) => card.rel),
+      unverified: report.sections.unverified.map((card) => card.rel),
+      archiveCandidates: report.sections.archiveCandidates.map((card) => card.rel),
+      pendingReview: report.sections.pendingReview.map((card) => card.rel),
+      duplicates: report.sections.duplicates.length
+    },
+    structural: {
+      // ⚠️ `usesMismatch` is deliberately NOT compared. It reads the DECLARED `uses` off disk and
+      // compares it with the in-memory merged value, so a report-only run reports every pending write as
+      // a mismatch — it is a consequence of the OBSERVATION, not a fact about the vault. Including it
+      // would put a permanent, meaningless row in every diff (measured: it was one of 12, and the only
+      // one that was not the archive effect).
+      unauthorizedOrigin: report.structural.unauthorizedOrigin,
+      originUnknown: report.structural.originUnknown
+    }
+  });
+  const flatten = (value, prefix = "", out = {}) => {
+    if (value === null || typeof value !== "object") { out[prefix] = value; return out; }
+    if (Array.isArray(value)) { out[prefix] = value.map((item) => (item !== null && typeof item === "object" ? JSON.stringify(item) : item)); return out; }
+    for (const [key, entry] of Object.entries(value)) flatten(entry, prefix === "" ? key : `${prefix}.${key}`, out);
+    return out;
+  };
+  const before = flatten(pick(found));
+  const after = flatten(pick(actual));
+  const changed = {};
+  for (const key of [...new Set([...Object.keys(before), ...Object.keys(after)])].sort()) {
+    const from = before[key];
+    const to = after[key];
+    if (JSON.stringify(from) === JSON.stringify(to)) continue;
+    changed[key] = { found: from, actual: to };
+  }
+  return {
+    // The whole point: lists a reader can act on without re-running anything.
+    archivedByThisPass: found.sections.autoArchiveTargets.map((card) => card.rel),
+    changed
+  };
+}
+
 /**
  * `cache/hook-history.json` format marker (2026-10-15, coupling assessment §3 C4 / §4 P3).
  *
@@ -4951,7 +5072,11 @@ class MemoryEngine {
     }
     let report;
     try {
-      report = buildAuditReport(vaultRoot, { ...this.#helpers, maintainHookStats: config.auditMaintainHookStats, maintainLedger: config.auditMaintainLedger, maintainOrigin: config.auditMaintainOrigin, autoArchive });
+      // `compareWithFound` (§4 P5b): the daily report carries both views — what this pass FOUND and what
+      // it did about it — instead of only the post-write state. Opt-in here because it doubles this
+      // pass's file reads; the report is cached for `auditIntervalMs` (default 24h), so the cost is paid
+      // once per audit, not per prompt.
+      report = buildAuditReport(vaultRoot, { ...this.#helpers, maintainHookStats: config.auditMaintainHookStats, maintainLedger: config.auditMaintainLedger, maintainOrigin: config.auditMaintainOrigin, autoArchive, compareWithFound: true });
     } catch {
       return cached; // a failed audit must never break prompt assembly
     }

@@ -2391,6 +2391,101 @@ check('archive: a real memory card is still archived',
     }));
 }
 
+// ── 33j. `reportOnly` is PURE, and `compareWithFound` states what the pass changed (§4 P5b) ──
+//
+// The audit analyses and writes back in one pass, so its report described only the POST-write vault.
+// These two helpers are the (b) implementation the user chose: run the same pass as a pure observation,
+// then compare it with the real run — the difference IS "what this pass changed".
+//
+// What matters is that the observation is REALLY pure. Two writes had to be suppressed beyond the card
+// seam, and the first version of this test caught one of them: the origin ledger (`card-origin.jsonl`,
+// append-only first-sight state) was still written by a reportOnly run. A stray write there is not
+// cosmetic — it stamps `firstSeen` from a run that changed nothing, so the following real run reads that
+// stamp as "the host already saw this then".
+{
+  const foundRoot = mkdtempSync(join(tmpdir(), 'dsh-found-view-'));
+  const put = (rel, text) => { const abs = join(foundRoot, ...rel.split('/')); mkdirSync(dirname(abs), { recursive: true }); writeFileSync(abs, text, 'utf8'); };
+  const staleRel = '.deepseek/memory/records/stale-found.md';
+  put('.deepseek/memory/records/index.md', '# 索引\n');
+  put('.deepseek/memory/records/fresh-found.md', [
+    '---', 'title: 常用卡', 'type: fact', 'status: active', 'updated: 2026-10-01',
+    'source: \'[[ep-2]]\'', 'hook:', '  operator: analysis', '  verified: single-source', '  uses: 5', '---', '', '# 卡', ''
+  ].join('\n'));
+  put(staleRel, [
+    '---', 'title: 久未使用的低效用卡', 'type: fact', 'status: active', 'updated: 2020-01-01',
+    'source: \'[[ep-1]]\'', 'hook:', '  operator: probability', '  verified: single-source', '  uses: 0', '---', '', '# 卡', ''
+  ].join('\n'));
+  put('.deepseek/cache/retrieval-stats.json', JSON.stringify({
+    '__schemaVersion__': 1,
+    '.deepseek/memory/records/fresh-found.md': { uses: 7, last_used: '2026-10-12' },
+    '__meta__': { calls: 3, empty: 1 }
+  }, null, 2));
+  const snapshot = () => {
+    const out = {};
+    const walk = (dir, rel = '') => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const abs = join(dir, entry.name);
+        const key = rel === '' ? entry.name : `${rel}/${entry.name}`;
+        if (entry.isDirectory()) walk(abs, key);
+        else out[key] = readFileSync(abs, 'utf8');
+      }
+    };
+    walk(foundRoot);
+    return out;
+  };
+  const auditHelpers = { parseHookFrontmatter, tokenize, maintainHookStats: true, autoArchive: true };
+
+  const beforePreview = snapshot();
+  const preview = buildAuditReport(foundRoot, { ...auditHelpers, reportOnly: true });
+  const afterPreview = snapshot();
+  const touched = Object.keys({ ...beforePreview, ...afterPreview }).filter((key) => beforePreview[key] !== afterPreview[key]);
+  check('P5b reportOnly: a pure observation writes NOTHING (not even the origin ledger)',
+    touched.length === 0,
+    touched.length === 0 ? 'no file changed' : `changed: ${touched.join(', ')}`);
+  check('P5b reportOnly: it still computes the full report (found, not empty)',
+    preview.counts.cards === 2 && preview.sections.archived.length === 0
+    && preview.sections.autoArchiveTargets.length === 1
+    && existsSync(join(foundRoot, ...staleRel.split('/'))),
+    JSON.stringify({ cards: preview.counts.cards, archived: preview.sections.archived.length, targets: preview.sections.autoArchiveTargets.length }));
+  check('P5b reportOnly: the pending hits are NOT consumed (a following real run sees them once)',
+    JSON.parse(afterPreview['.deepseek/cache/retrieval-stats.json']).__meta__.calls === 3);
+
+  // Now the real double run on the untouched vault.
+  const report = buildAuditReport(foundRoot, { ...auditHelpers, compareWithFound: true });
+  check('P5b compareWithFound: the report names what the pass archived',
+    Array.isArray(report.found?.archivedByThisPass) && report.found.archivedByThisPass.length === 1
+    && report.found.archivedByThisPass[0] === staleRel,
+    JSON.stringify(report.found?.archivedByThisPass));
+  check('P5b compareWithFound: the diff is the ARCHIVE effect (cards / decisions / unused), and nothing else',
+    report.found.changed['counts.cards']?.found === 2 && report.found.changed['counts.cards']?.actual === 1
+    && report.found.changed['sections.archived']?.found.length === 0
+    && report.found.changed['sections.archived']?.actual.length === 1
+    // 11 = the archive's effect on the compared fields. `usesMismatch` is excluded on purpose (it is a
+    // consequence of observing without writing, not a finding) — see `summarizeFoundView`.
+    && Object.keys(report.found.changed).length === 11,
+    JSON.stringify(Object.keys(report.found.changed)));
+  // The artifact guard: these differ BETWEEN RUNS for reasons that are not findings, so leaking them
+  // into the diff would make the comparison unreadable (measured: they added 5 spurious fields).
+  check('P5b compareWithFound: run artifacts (generatedAt / status / warnings) are NOT reported as changes',
+    Object.keys(report.found.changed).every((key) => !/generatedAt|status|warnings/.test(key)),
+    JSON.stringify(Object.keys(report.found.changed).filter((key) => /generatedAt|status|warnings/.test(key))));
+  // …and on a vault that needs nothing, the two views must AGREE. This is the property that makes the
+  // whole comparison trustworthy: no diff where there is no change.
+  rmSync(foundRoot, { recursive: true, force: true });
+  const cleanRoot = mkdtempSync(join(tmpdir(), 'dsh-found-clean-'));
+  mkdirSync(join(cleanRoot, '.deepseek', 'memory', 'records'), { recursive: true });
+  writeFileSync(join(cleanRoot, '.deepseek', 'memory', 'records', 'index.md'), '# 索引\n', 'utf8');
+  writeFileSync(join(cleanRoot, '.deepseek', 'memory', 'records', 'only.md'), [
+    '---', 'title: 唯一卡', 'type: fact', 'status: active', 'updated: 2026-10-01',
+    'source: \'[[ep-2]]\'', 'hook:', '  operator: analysis', '  verified: user-confirmed', '  uses: 5', '---', '', '# 卡', ''
+  ].join('\n'), 'utf8');
+  const cleanReport = buildAuditReport(cleanRoot, { ...auditHelpers, compareWithFound: true });
+  check('P5b compareWithFound: a vault that needs no changes yields an EMPTY diff',
+    Object.keys(cleanReport.found.changed).length === 0 && cleanReport.found.archivedByThisPass.length === 0,
+    JSON.stringify(cleanReport.found));
+  rmSync(cleanRoot, { recursive: true, force: true });
+}
+
 // ── 33b. duplicate ordering + structural hubs (improvement-details item 13) ──
 //
 // Two decisions lifted from MemForest (arXiv:2609.08273):
