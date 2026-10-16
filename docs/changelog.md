@@ -3,6 +3,38 @@
 > **范围**：**整个仓库**，不只是记忆子系统（本文原名「记忆系统变更日志」、位于 `docs/memory/`，2026-09-11 提升到 `docs/changelog.md`——因为它的内容早已超出记忆子系统，而目录位置在说"这是记忆那摊事"）。
 > **与根 `CHANGELOG.md` 的分工**：根文件是**发布摘要**（每个版本面向用户「改了什么」）；本文是**维护者细账**（为什么这么改、排查过程、实测数字、被否决的方案）。**最新在上。**
 
+## 2026-10-15 · 把"归档那一刀改变体检报告"从断言变成数字，并钉住它（**已实现**）
+
+**来源**：耦合评估 §4 P5。上一刀把体检的卡片写盘收进 `makeCardWriter` 接缝后，我判断"把 1 537 行的 `buildAuditReport` 劈成分析 / 写回"**不能机械做**，理由是**归档那一刀会改变体检自己的输出**。那次只有一句断言，没有数字。这次先量它。
+
+**怎么量的**（隔离实验，两份临时库、只改 `autoArchive` 开关、逐字段 diff）：
+
+| | autoArchive=false | autoArchive=true |
+|---|---|---|
+| `sections.autoArchiveTargets` | 1 | 1 |
+| `sections.archived` | 0 | **1** |
+| 卡片仍在 `records/` | 是 | **否**（移到 `.deepseek/archive/records/`） |
+| `counts.cards` | 2 | **1** |
+| `decisions.total` | 2 | **1** |
+| `sections.unused` / `.unverified` | 1 / 1 | **0 / 0** |
+
+**整份报告 122 个字段里有 22 个不同**（含 `checklist`、`human`、`report`、`ledger.newCount`、`counts.archiveCandidates`）。根因是 `moveCardsToArchive` 在**函数中段**执行，而其后构建的每个 section 都按 `live(card)` 过滤——**那次写不是分析的副作用，而是分析后半段的输入**。
+
+**因此劈法只有两种，各有代价**（这是本次真正的结论，写进测试注释）：
+
+- **(a) 把归档挪到分析之后**，再重算那些 section ⇒ **改变体检报告**（被归档的卡会留在 live 区）；
+- **(b) 跑两遍分析再 diff** ⇒ 每天的体检跑两次，且"两次体检"会变成可观察的行为。
+
+**改了什么**：不劈，而是**把依赖关系钉成断言**（`scripts/test-memory.mjs` 新增 3 条，**463 → 466**）：
+
+1. `autoArchive=false`：卡片被列为 `autoArchiveTargets`，但**一个都没移动**；
+2. `autoArchive=true`：确实移动了（**移动而非删除**，落在 `.deepseek/archive/records/`），且报告如实写出 `sections.archived` 与 `counts.autoArchived`；
+3. **依赖本身**：同一份库在开关两态下报告**必须不同**（`counts.cards` 2→1、`decisions.total` 2→1、`unused`/`unverified` 1→0、`checklist` 含"已自动归档"）。⇒ 未来若有人"顺手"把归档挪到分析之后，这三条会红，而不是静默改变体检报告。
+
+**验证**：`test-memory` **463 → 466** 全绿；`main.js` 重建（897 738 B，字节无变化）；全量门禁 **54/54**；文档计数 463 → 466（7 处）+ README 对重录。
+
+**边界**：本刀**没有**拆函数——接缝（`makeCardWriter`）已在，拆的两种代价也已量化，但选择哪一种属于**产品取舍**（要不要让体检报告反映归档后的世界），需要用户拍板，我不替他定。
+
 ## 2026-10-15 · 第 6 步第三刀：面板卡片按钮的写路径也搬进守卫路由（**已实现**）
 
 **来源**：J1=B / 耦合评估 §3 C4-1。上一刀搬走读路径后，`applyFeedback` 与 `archiveMemoryFile` 还剩**两处**消费者：① 面板自己卡片上的 ✅/❌/**忘掉** 按钮（`MemoryView.feedback()`，进程内直接改卡）；② **agent 渲染的 `/feedback` 链接**（LinkServer 的落地页）。① 是**唯一一条没有 token 墙、没有 Origin 校验、没有服务端锚定 root 的写路径**——正是 D2（2026-09-26）在设置页已经消灭的那种形状，只是当时漏了面板按钮。

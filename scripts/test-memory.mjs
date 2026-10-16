@@ -2255,6 +2255,70 @@ check('archive: a real memory card is still archived',
   rmSync(seamRoot, { recursive: true, force: true });
 }
 
+// ── 33i. the archive write is INSIDE the analysis, so it changes the report ──
+//
+// WHY THIS IS PINNED (2026-10-15, coupling assessment §4 P5). Splitting `buildAuditReport` into
+// "analysis" and "write-back" looks mechanical, but one write is NOT a side effect of the analysis —
+// it is an INPUT to the rest of it: `moveCardsToArchive` runs mid-function, and every section built
+// afterwards filters by `live(card)`, so an archived card leaves `counts.cards`, `decisions.total`,
+// `sections.unused`/`unverified`/`archiveCandidates` and the ledger's action count. Measured on this
+// fixture: autoArchive off vs on differ in 22 of 122 report fields.
+//
+// A naive split therefore has to either (a) move the archive after the analysis and recompute those
+// sections — changing what the audit reports — or (b) duplicate the analysis and diff the two reports,
+// which the audit performs twice per day and which would make two audit runs observable. This test is
+// the prerequisite for EITHER of those: it states the dependency so a refactor cannot "fix" it silently.
+{
+  const archiveHelpers = (autoArchive) => ({ parseHookFrontmatter, tokenize, maintainHookStats: false, autoArchive });
+  const buildArchiveFixture = () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-archive-dep-'));
+    const dir = join(root, '.deepseek', 'memory', 'records');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'index.md'), '# 索引\n', 'utf8');
+    writeFileSync(join(dir, 'stale.md'), [
+      '---', 'title: 久未使用的低效用卡', 'type: fact', 'status: active', 'updated: 2020-01-01',
+      "source: '[[ep-1]]'", 'hook:', '  operator: probability', '  verified: single-source', '  uses: 0', '---', '', '# 卡', ''
+    ].join('\n'), 'utf8');
+    writeFileSync(join(dir, 'fresh.md'), [
+      '---', 'title: 常用卡', 'type: fact', 'status: active', 'updated: 2026-10-01',
+      "source: '[[ep-2]]'", 'hook:', '  operator: analysis', '  verified: single-source', '  uses: 5', '---', '', '# 卡', ''
+    ].join('\n'), 'utf8');
+    return root;
+  };
+
+  const offRoot = buildArchiveFixture();
+  const reportOff = buildAuditReport(offRoot, archiveHelpers(false));
+  const staleKept = existsSync(join(offRoot, '.deepseek', 'memory', 'records', 'stale.md'));
+  rmSync(offRoot, { recursive: true, force: true });
+
+  const onRoot = buildArchiveFixture();
+  const reportOn = buildAuditReport(onRoot, archiveHelpers(true));
+  const staleMoved = !existsSync(join(onRoot, '.deepseek', 'memory', 'records', 'stale.md'));
+  const movedIntoArchive = existsSync(join(onRoot, '.deepseek', 'archive', 'records', 'stale.md'));
+  rmSync(onRoot, { recursive: true, force: true });
+
+  check('archive dependency: autoArchive=false flags the card but moves nothing',
+    staleKept && reportOff.sections.autoArchiveTargets.length === 1 && reportOff.sections.archived.length === 0);
+  check('archive dependency: autoArchive=true moves it (never deletes) and the report says what it did',
+    staleMoved && movedIntoArchive
+    && reportOn.sections.archived.length === 1
+    && reportOn.counts.autoArchived === 1);
+  // The dependency itself, stated as numbers: the SAME vault audits to a DIFFERENT report once the
+  // archive move has happened. If a future refactor makes these equal, it changed the audit's output
+  // (the archived card came back into the live sections) — which is exactly the silent outcome this
+  // check exists to prevent.
+  check('archive dependency: the move CHANGES the report (cards / decisions / unused / unverified)',
+    reportOff.counts.cards === 2 && reportOn.counts.cards === 1
+    && reportOff.decisions.total === 2 && reportOn.decisions.total === 1
+    && reportOff.sections.unused.length === 1 && reportOn.sections.unused.length === 0
+    && reportOff.sections.unverified.length === 1 && reportOn.sections.unverified.length === 0
+    && reportOn.checklist.includes('已自动归档'),
+    JSON.stringify({
+      off: { cards: reportOff.counts.cards, decisions: reportOff.decisions.total, unused: reportOff.sections.unused.length },
+      on: { cards: reportOn.counts.cards, decisions: reportOn.decisions.total, unused: reportOn.sections.unused.length }
+    }));
+}
+
 // ── 33b. duplicate ordering + structural hubs (improvement-details item 13) ──
 //
 // Two decisions lifted from MemForest (arXiv:2609.08273):
