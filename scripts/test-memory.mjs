@@ -2169,6 +2169,29 @@ check('archive: a real memory card is still archived',
   check('stats version: the reserved key never shows up as a card in the panel data',
     reservedState.records.every((card) => !card.rel.includes('__schemaVersion__') && !card.rel.includes('__meta__')),
     JSON.stringify(reservedState.records.map((c) => c.rel)));
+
+  // (d) the TWO-WRITER protocol (coupling assessment §4 P4). The audit reset is a whole-file
+  //     rewrite using `writeFileAtomic`, and a hit recorded right after it must still be counted —
+  //     i.e. the reset leaves a parsable, correctly-versioned base for the next writer rather than a
+  //     truncated file that reads as "no stats".
+  writeFileSync(statsPath, JSON.stringify({
+    '__schemaVersion__': 1,
+    '.deepseek/memory/records/v-card.md': { uses: 1, last_used: '2026-10-01' },
+    '__meta__': { calls: 1, empty: 0 }
+  }, null, 2), 'utf8');
+  buildAuditReport(versionRoot, { parseHookFrontmatter, tokenize, maintainHookStats: true });
+  const afterReset = JSON.parse(readFileSync(statsPath, 'utf8'));
+  recordRetrievalStats(versionRoot, ['.deepseek/memory/records/v-card.md'], '版本测试');
+  // The recorder appends to a module-level promise queue; one macrotask lets that chain settle
+  // (same idiom as the `shrink:` block above).
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const afterHit = JSON.parse(readFileSync(statsPath, 'utf8'));
+  check('stats protocol: the reset leaves a versioned, parsable base and the next hit is recorded on it',
+    afterReset.__schemaVersion__ === 1 && afterReset['__meta__'].calls === 0
+    && afterHit.__schemaVersion__ === 1 && afterHit['__meta__'].calls === 1
+    && afterHit['.deepseek/memory/records/v-card.md']?.uses === 1
+    && afterHit['.deepseek/memory/records/v-card.md']?.last_query === '版本测试',
+    JSON.stringify({ reset: afterReset, hit: afterHit }));
   rmSync(versionRoot, { recursive: true, force: true });
 }
 

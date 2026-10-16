@@ -2829,7 +2829,18 @@ export function buildAuditReport(root, helpers) {
       }
       cleaned["__meta__"] = { calls: 0, empty: 0 };
       try {
-        writeFileSync(join(root, RETRIEVAL_STATS_FILE), JSON.stringify(cleaned, null, 2), "utf8");
+        // TWO-WRITER PROTOCOL (2026-10-15, coupling assessment §4 P4). `cache/retrieval-stats.json`
+        // is the one derived file with two writers: `note-tools.mjs` records hits (and serializes its
+        // own read-modify-write through a module-level promise queue), and this audit merges the
+        // counts into the cards and then RESETS the file. The reset is a whole-file rewrite, so it
+        // must be atomic — a truncated write would be read as "empty/corrupt" and every pending hit
+        // would be silently discarded. Atomic here does NOT replace a shared lock: a hit recorded
+        // between this read and this write is still lost (it is an advisory counter, and the next
+        // hit re-records the card). What the protocol guarantees, and what the test pins, is:
+        //   · the reset is always a complete file (rename, never truncate);
+        //   · the reset never drops `__schemaVersion__`;
+        //   · an UNKNOWN version makes BOTH writers stand down rather than rewrite.
+        writeFileAtomic(join(root, RETRIEVAL_STATS_FILE), JSON.stringify(cleaned, null, 2));
         const check = JSON.parse(readFileSync(join(root, RETRIEVAL_STATS_FILE), "utf8"));
         postconditions.statsResetFailed = Number(check?.__meta__?.calls ?? -1) !== 0;
         // The reset REWRITES the whole file, so re-assert the version we wrote: a drop here would

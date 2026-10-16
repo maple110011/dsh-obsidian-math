@@ -1311,6 +1311,19 @@ function localDateString() {
 // Serialize stats writes: note_recall declares itself concurrency-safe,
 // so two concurrent hits could otherwise interleave read-modify-write and
 // lose a count. A module-level promise queue makes the update atomic.
+//
+// TWO-WRITER PROTOCOL (2026-10-15, coupling assessment §4 P4 / §3 C4-1). This file is ONE of the two
+// writers of `cache/retrieval-stats.json`; the OTHER is the audit in `math-memory.mjs`, which merges
+// the counts into the cards' `hook.uses` and then RESETS the file. The division of labour is:
+//   · here: increment `uses` per hit and `__meta__.calls/empty`; the file is a DELTA since the last
+//     audit, never a total;
+//   · there: consume the delta (merge into cards), then zero it — a whole-file rewrite, done
+//     atomically (rename), because a truncated file reads as "no stats" and would drop every pending
+//     hit silently;
+//   · neither side touches the file when `__schemaVersion__` is a version it does not know.
+// The queue below orders THIS writer's own updates; it is not a distributed lock, and the audit does
+// not take it. A hit landing inside the audit's read→write window can be lost — accepted, because the
+// counts are advisory and the loss is bounded to one audit window.
 let statsWriteQueue = Promise.resolve();
 
 function recordRetrievalStatsNow(vaultPath, cardPaths, query = "") {
