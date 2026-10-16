@@ -2195,6 +2195,66 @@ check('archive: a real memory card is still archived',
   rmSync(versionRoot, { recursive: true, force: true });
 }
 
+// ── 33h. the card-write seam: an injected writer is the ONLY card write path ──
+//
+// `buildAuditReport` analyses AND writes back, which made "the audit only reports" unstatable and
+// "what would this pass do to the vault?" untestable. The seam (`helpers.cardWriter`) fixes both:
+// with a deferred writer the pass still COMPUTES the writes (so it can report them) and touches no
+// card file. What this pins is exactly that — bytes unchanged + the intents observed — because a
+// regression here belongs to the "silently rewrote user content" family, not a cosmetic one.
+{
+  const seamRoot = mkdtempSync(join(tmpdir(), 'dsh-card-seam-'));
+  const write = (rel, text) => {
+    const abs = join(seamRoot, ...rel.split('/'));
+    mkdirSync(dirname(abs), { recursive: true });
+    writeFileSync(abs, text, 'utf8');
+    return abs;
+  };
+  write('.deepseek/memory/records/index.md', '# 索引\n');
+  const seamCard = write('.deepseek/memory/records/seam-card.md', [
+    '---', 'title: 接缝卡', 'type: fact', 'status: active', 'updated: 2026-09-01',
+    'source: \'[[ep-1]]\'', 'hook:', '  operator: probability', '  verified: single-source', '  uses: 1', '---', '', '# 卡', ''
+  ].join('\n'));
+  write('.deepseek/cache/retrieval-stats.json', JSON.stringify({
+    '__schemaVersion__': 1,
+    '.deepseek/memory/records/seam-card.md': { uses: 4, last_used: '2026-10-10' },
+    '__meta__': { calls: 1, empty: 0 }
+  }, null, 2));
+
+  const observed = [];
+  const before = readFileSync(seamCard, 'utf8');
+  const seamReport = buildAuditReport(seamRoot, {
+    parseHookFrontmatter,
+    tokenize,
+    maintainHookStats: true,
+    cardWriter: {
+      __deferred: true,
+      syncHookStats: (filePath, uses, lastUsed, gain) => { observed.push({ kind: 'hook', filePath, uses, lastUsed, gain }); return true; },
+      syncTopLevelStats: (filePath, uses, lastUsed) => { observed.push({ kind: 'top', filePath, uses, lastUsed }); return true; },
+      setOrigin: (filePath, origin) => { observed.push({ kind: 'origin', filePath, origin }); return true; }
+    }
+  });
+  const after = readFileSync(seamCard, 'utf8');
+  check('card-write seam: a deferred writer gets EVERY card write and no card file changes',
+    observed.length > 0 && after === before
+    && observed.some((call) => call.kind === 'hook' && call.uses === 5)
+    && seamReport.postconditions.statsFailures.length === 0,
+    JSON.stringify({ calls: observed.length, uses: observed.map((c) => c.uses), unchanged: after === before, failures: seamReport.postconditions.statsFailures }));
+  // The pass must still be usable as a REPORT: the merged value has to be visible in the report even
+  // though nothing was written — otherwise "defer the write" would silently mean "lose the finding".
+  //
+  // ⚠️ It is legitimately `degraded` HERE, and the warning is the interesting part: a deferred writer
+  // leaves the card's declared `uses` disagreeing with the merged value, and the audit says exactly
+  // that ("声明 uses 与合并值不一致") instead of pretending the merge landed. A report-only run is
+  // therefore explicitly marked, not silently identical to a successful one.
+  check('card-write seam: the report is complete and NAMES the work it did not persist',
+    seamReport.counts !== undefined && seamReport.sections !== undefined
+    && seamReport.status === 'degraded'
+    && seamReport.warnings.some((w) => w.includes('不一致')),
+    JSON.stringify({ status: seamReport.status, counts: seamReport.counts && Object.keys(seamReport.counts).length, warnings: seamReport.warnings }));
+  rmSync(seamRoot, { recursive: true, force: true });
+}
+
 // ── 33b. duplicate ordering + structural hubs (improvement-details item 13) ──
 //
 // Two decisions lifted from MemForest (arXiv:2609.08273):

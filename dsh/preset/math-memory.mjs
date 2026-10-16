@@ -1475,6 +1475,59 @@ function rewriteHookStats(frontmatterText, uses, lastUsed, gain = 0, verificatio
  *   audit counts the `false`s: a silently failed sync used to look identical to
  *   a successful one (design-intake §1 item 5).
  */
+/**
+ * THE CARD-WRITE SEAM (2026-10-15, coupling assessment §4 P5 / §3 C1 F7).
+ *
+ * `buildAuditReport` is a 1 500-line function whose first half ANALYSES and whose second half WRITES
+ * BACK (hook stats, `gain`, card origin, the archive move, the notation block, the ledger, the
+ * snapshot). That made two things impossible to state or to test:
+ *   · the invariant "the audit only reports; it never rewrites a card on its own" — the write was
+ *     inlined in the analysis function, so a reader could not see the boundary at all;
+ *   · injecting a no-op writer, i.e. answering "what would this pass do?" without touching the vault.
+ *
+ * This factory is that boundary. It bundles the FOUR card-file writes into one object; the audit
+ * calls it instead of the functions directly, and a caller may pass its own (`helpers.cardWriter`)
+ * to observe or suppress them. The default is the real thing, built from the same functions, so
+ * nothing changes unless someone injects one.
+ *
+ * WHAT IT DELIBERATELY DOES NOT COVER: the derived caches (`cache/**`) and the archive move. Those
+ * are not card content — they are the engine's own bookkeeping, and `cache/**` is documented as
+ * disposable. Widening this seam to them would be the next step, not this one.
+ */
+function makeCardWriter(overrides = {}) {
+  return {
+    /** Merge effective `uses`/`last_used` (+ optional `gain`) into a hook card. */
+    syncHookStats: (filePath, effectiveUses, lastUsed, gain = 0, verification = null) =>
+      syncHookStatsToCard(filePath, effectiveUses, lastUsed, gain, verification),
+    /** Same, for strategy cards (top-level stats, no hook block). */
+    syncTopLevelStats: (filePath, effectiveUses, lastUsed) =>
+      syncTopLevelStatsToCard(filePath, effectiveUses, lastUsed),
+    /**
+     * Declare the card's provenance (`origin`). Only called when the card does not already state the
+     * host's conclusion — see the origin pass. Returns true when the field is on disk afterwards.
+     */
+    setOrigin: (filePath, origin) => {
+      try {
+        const text = readFileSync(filePath, "utf8");
+        const next = setCardOrigin(text, origin);
+        if (next === null) return false;
+        if (next !== text) writeFileSync(filePath, next, "utf8");
+        return (parseMemoFrontmatter(readFileSync(filePath, "utf8")).origin ?? "") === origin;
+      } catch {
+        return false;
+      }
+    },
+    /**
+     * TRUE when this writer did NOT write to disk (it observed or deferred instead). The audit's
+     * postconditions are "read the file back and compare" — that check is meaningless for a writer
+     * that deliberately wrote nothing, and treating it as a failure would make every no-write probe
+     * report `degraded`. The default writer leaves it unset.
+     */
+    __deferred: false,
+    ...overrides
+  };
+}
+
 function syncHookStatsToCard(filePath, effectiveUses, lastUsed, gain = 0, verification = null) {
   let text;
   try {
@@ -2518,6 +2571,9 @@ export function scanNoteClaims(root) {
  * candidates / unverified. Pure function of the vault's files — no model.
  */
 export function buildAuditReport(root, helpers) {
+  // The ONE card-write path for this pass (see `makeCardWriter`). A caller may inject its own through
+  // `helpers.cardWriter` to observe the writes or to run the whole pass without touching the vault.
+  const cardWriter = helpers.cardWriter ?? makeCardWriter();
   const statsRead = readRetrievalStats(root);
   // An UNKNOWN schema version is not "no hits": the file was written by a newer engine (or was
   // hand-edited) and its shape cannot be trusted. Report that in the audit and treat the counts as
@@ -2733,9 +2789,18 @@ export function buildAuditReport(root, helpers) {
         const text = readFileSync(card.filePath, "utf8");
         const next = setCardOrigin(text, card.origin);
         if (next === null) continue;
-        if (next !== text) writeFileSync(card.filePath, next, "utf8");
+        if (next !== text) {
+          // Through the seam, like the stats and gain passes — a deferred writer must touch no card.
+          const landed = cardWriter.setOrigin(card.filePath, card.origin);
+          if (cardWriter.__deferred === true) {
+            if (landed === false) originWriteFailures.push(card.rel);
+            continue;
+          }
+          if (cardWriter.__deferred !== true && !landed) originWriteFailures.push(card.rel);
+        }
         // Read back the byte-level claim instead of assuming the write landed.
-        if ((parseMemoFrontmatter(readFileSync(card.filePath, "utf8")).origin ?? "") !== card.origin) {
+        if (cardWriter.__deferred !== true
+          && (parseMemoFrontmatter(readFileSync(card.filePath, "utf8")).origin ?? "") !== card.origin) {
           originWriteFailures.push(card.rel);
         }
       } catch {
@@ -2775,13 +2840,25 @@ export function buildAuditReport(root, helpers) {
         const hasGain = declaredGain !== null && Number(declaredGain[1]) !== 0;
         const wantsGain = card.gain !== 0;
         if (!withStats && !wantsGain && !hasGain) continue; // nothing to add or drop
+        // Would this change anything? Recomputed from the card's own frontmatter so an audit that
+        // has nothing to persist still writes nothing (the property `writeGain` has always had).
         const rewritten = rewriteHookStats(
           block,
           withStats ? card.uses : null,
           withStats ? card.lastUsed : null,
           card.gain
         );
-        if (rewritten !== null && rewritten !== block) writeFileSync(card.filePath, replaceFrontmatterBlock(text, rewritten), "utf8");
+        if (rewritten === null || rewritten === block) continue;
+        // The write itself goes through the SAME seam as the stats pass — an injected writer is the
+        // only write path. A deferred writer cannot be checked by reading the file back, so the
+        // verdict rides on its return value instead.
+        const landed = cardWriter.syncHookStats(
+          card.filePath,
+          withStats ? card.uses : null,
+          withStats ? card.lastUsed : null,
+          card.gain
+        );
+        if (cardWriter.__deferred === true ? landed === false : !landed) postconditions.statsFailures.push(card.rel);
       } catch {
         // best-effort: the audit reports usage sync failures; a missed verdict is
         // retried on the next run because `gain` is recomputed from the card itself.
@@ -2798,7 +2875,7 @@ export function buildAuditReport(root, helpers) {
         if (card.type === "strategy") {
           if (hasStat) mergedAny = true;
           postconditions.statsWrites += 1;
-          if (!syncTopLevelStatsToCard(card.filePath, card.uses, card.lastUsed)) postconditions.statsFailures.push(card.rel);
+          if (!cardWriter.syncTopLevelStats(card.filePath, card.uses, card.lastUsed)) postconditions.statsFailures.push(card.rel);
         } else if (hasStat) {
           // A card with neither a hook block nor top-level strategy stats has
           // nowhere to record the hits — and the reset below would zero them.
@@ -2814,7 +2891,13 @@ export function buildAuditReport(root, helpers) {
       // (see `writeGain` below) so that persisting it never depends on whether
       // usage statistics are being maintained. Passing it here too would rewrite
       // the same file twice per run.
-      if (!syncHookStatsToCard(card.filePath, card.uses, card.lastUsed)) postconditions.statsFailures.push(card.rel);
+      if (cardWriter.__deferred === true) {
+        // A deferred writer wrote nothing, so the read-back postcondition cannot be evaluated; its
+        // own return value is the verdict.
+        if (cardWriter.syncHookStats(card.filePath, card.uses, card.lastUsed) === false) postconditions.statsFailures.push(card.rel);
+      } else if (!cardWriter.syncHookStats(card.filePath, card.uses, card.lastUsed)) {
+        postconditions.statsFailures.push(card.rel);
+      }
     }
     // Reset the per-period counters (card hits AND the passive "__meta__"
     // signal) whenever there is anything to consume. Merged-or-not, the meta
