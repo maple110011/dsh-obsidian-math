@@ -82,7 +82,21 @@ export const OVERLAY_ROWS = [
   'preset-notes-assistant'
 ];
 
-/** 判定"这个行 id 属于本插件"的取名规则——门禁用它来发现"多出来的自家行"。 */
+/**
+ * 判定"这个行 id 属于本插件"的**取名规则**——门禁用它来发现"多出来的自家行"。
+ *
+ * ⚠️ WHY THIS IS *NOT* DERIVED FROM {@link OVERLAY_ROWS} (2026-10-15). It looks like a second statement
+ * of the same fact, and two derivations were tried and both were worse:
+ *   · `<id up to the last '-' as prefix>` (e.g. `math-lint`) — strictly WIDER than the literal it would
+ *     replace: `math-lint` or `math-anything` gets claimed as ours. A guard that flags foreign rows is
+ *     as broken as one that misses ours (verified by running the derived pattern against real ids —
+ *     reading it did not show this).
+ *   · `<the row ids themselves as an alternation>` — cannot detect anything: "an undeclared row of
+ *     ours" is BY DEFINITION not in the list, so the guard's `undeclaredRows` check would be vacuous.
+ * These are two different facts travelling together: the LIST is which rows must exist, the PATTERN is
+ * what a row of ours looks like. Keep them separate, and change them together when a family gets a new
+ * naming prefix.
+ */
 export const OWN_ROW_ID_PATTERN = '^(math-memory|preset-notes-assistant)';
 
 /**
