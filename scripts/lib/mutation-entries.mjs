@@ -167,5 +167,46 @@ export const MUTATION_ENTRIES = [
     to: 'export { contentText, joinFrontmatterLines, setTopField, RETRIEVAL_STATS_VERSION_KEY } from "../preset/engine-shared.mjs";',
     gate: 'scripts/check-engine-sync.mjs',
     expect: 'SAME symbols'
+  },
+  {
+    label: 'preset body list drops a file that the preset entry imports (closure no longer matches)',
+    file: 'dsh/preset/profile-contract.mjs',
+    from: "export const PRESET_BODY_FILES = ['math-memory.mjs', 'note-tools.mjs', 'hook-frontmatter.mjs', 'engine-shared.mjs'];",
+    to: "export const PRESET_BODY_FILES = ['math-memory.mjs', 'note-tools.mjs', 'hook-frontmatter.mjs'];",
+    gate: 'scripts/check-preset-body-lists.mjs',
+    expect: 'relative-import closure'
+  },
+  {
+    label: 'bootstrap stops being derived from the injected contract (hand-written list returns)',
+    file: 'obsidian/main.template.js',
+    from: 'const PROFILE_CONTRACT = JSON.parse("__PROFILE_CONTRACT_JSON__");',
+    to: 'const PROFILE_CONTRACT = JSON.parse("{}");',
+    gate: 'scripts/check-preset-body-lists.mjs',
+    expect: 'derives DIRECT_PROFILE_FILES from the injected contract',
+    rebuild: true
+  },
+  {
+    // A REAL blind spot until 2026-10-15: the guard only looked for the generated MARKER block, so a
+    // plain declaration row in the overlay — the exact B3 outage shape, erased by every service start —
+    // passed every gate. `expect` names the assertion added for it.
+    label: 'the flat channel re-declares the preset in plain form (the B3 outage shape)',
+    file: 'dsh/profile/notes-assistant.patch.yml',
+    from: '    - id: math-memory-client-panel',
+    to: "    - id: preset-notes-assistant\n      name: '@deepseek-ai/dsh-agent-preset'\n    - id: math-memory-client-panel",
+    gate: 'scripts/check-preset-body-lists.mjs',
+    expect: 'BARE declaration row',
+    fixedBy: '…and no BARE declaration row either (the row id, not just the marker block)'
+  },
+  {
+    // ⚠️ The copy must land in a file the guard actually SCANS. `check-frontmatter-source.mjs` skips the
+    // two canonical files by path (otherwise it would flag itself), so injecting the regex INTO
+    // `hook-frontmatter.mjs` verified nothing — the first version of this entry did exactly that and was
+    // reported as "not detected" (2026-10-15). Put it in a consumer instead.
+    label: 'a consumer re-types the frontmatter delimiter regex',
+    file: 'dsh/preset/note-tools.mjs',
+    from: 'export const name = "note-tools";',
+    to: 'const _copiedDelimiter = /^---\\r?\\n([\\s\\S]*?)\\r?\\n---/;\nexport const name = "note-tools";',
+    gate: 'scripts/check-frontmatter-source.mjs',
+    expect: 'COPY'
   }
 ];

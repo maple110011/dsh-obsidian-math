@@ -69,10 +69,12 @@ for (const entry of ENTRIES) {
       exit = error.status ?? 1;
       output = (error.stdout ?? '') + (error.stderr ?? '');
     }
-    // Both failure prefixes this repo uses: most suites print `[FAIL] label`, while the older
-    // standalone guards print `FAIL  message` (two spaces). Matching only the bracketed form made the
-    // embedded-loader entry look like it failed for the wrong reason (found 2026-10-15).
-    const failLines = output.split('\n').filter((line) => /\[FAIL\]|^FAIL\s/.test(line));
+    // Failure lines in this repo come in more shapes than one: `[FAIL] label` (most suites),
+    // `FAIL  message` (the older standalone guards), and `[COPY] file:line` +
+    // `N re-typed frontmatter delimiter(s) found` (check-frontmatter-source, which reports a category
+    // before a summary). Matching only `[FAIL]`/`^FAIL` made the frontmatter entry look like it failed
+    // for the wrong reason while it was in fact detected (found 2026-10-15).
+    const failLines = output.split('\n').filter((line) => /^\s*\[[A-Z]+\]/.test(line) || /^FAIL\s/.test(line));
     const detected = failLines.length > 0 || exit !== 0;
     // `expectAny: true` is an explicit "some assertion fails" — used where the defect breaks a whole
     // pipeline (ten assertions at once) or where pinning one name would understate the evidence. An

@@ -199,6 +199,15 @@ check("dsh/profile/cordis.patch.yml carries the generated declaration block (the
   profileLayerBlock !== null);
 check('dsh/profile/notes-assistant.patch.yml carries NO declaration any more (its home moved)',
   blockOf('dsh/profile/notes-assistant.patch.yml') === null);
+// …and NOT merely "no MARKER-DELIMITED block": the original B3 outage was a declaration living in this
+// overlay in PLAIN form, which the plugin erases at every service start (it regenerates the file from
+// its embedded copy) — every reply then failed with `agent-preset/not-found`. `blockOf` only looks for
+// the generated markers, so a hand-written `- id: preset-notes-assistant` row passed the assertion
+// above (found by a mutation sweep on 2026-10-15: inserting exactly that row left every gate green).
+// The check is therefore on the row id, the same thing `check-overlay-bundle-rows.mjs` looks for.
+check('…and no BARE declaration row either (the row id, not just the marker block)',
+  !/^\s*-\s*id:\s*['"]?preset-notes-assistant['"]?\s*$/m.test(read('dsh/profile/notes-assistant.patch.yml')),
+  'a plain `- id: preset-notes-assistant` here is erased by the next service start');
 if (profileLayerBlock !== null) {
   const relative = [...profileLayerBlock.matchAll(/^\s*name:\s*\.\/(\S+)\s*$/gm)].map((m) => m[1]);
   const stray = relative.filter((name) => !PRESET_BODY_FILES.includes(name));
