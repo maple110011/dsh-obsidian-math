@@ -479,10 +479,12 @@ function normalizeVaultRelPath(raw) {
  *     code needed, which is exactly what `check-embedded-loader.mjs` pins.
  *
  * ⚠️ Still needed in-process, and why: `runSessionCapture`/`countUncapturedSessions` (the capture badge
- * reads the session store), `applyFeedback`/`archiveMemoryFile` (the `/feedback` links the AGENT
- * renders, and the panel's archive button — the last in-process WRITE path; moving it to the routes is
- * the next slice), `pathInside` (the proxy's own containment check), `FEEDBACK_MESSAGES`,
- * `archiveOldEpisodes`, `daysSinceText`.
+ * reads the session store), `pathInside` (the proxy's own containment check), `FEEDBACK_MESSAGES`,
+ * `archiveOldEpisodes`, `daysSinceText`, and — as of 2026-10-15 — `applyFeedback`/`archiveMemoryFile`
+ * **only for the `/feedback` link lander** (the agent renders `.../feedback?path=…&action=…` links and
+ * the LinkServer serves them while the sidebar proxy may not be bound). The panel's own card buttons no
+ * longer use them: they POST the guarded `/memory-panel/feedback` / `/memory-panel/archive` routes like
+ * every other write.
  */
 const runSessionCapture = (vault, sessionsRoot) => MEMORY_ADMIN.runSessionCapture(vault, sessionsRoot, MEMORY_ADMIN.readCaptureState(vault));
 const countUncapturedSessions = (vault, sessionsRoot) => MEMORY_ADMIN.countUncapturedSessions(vault, sessionsRoot);
@@ -2779,6 +2781,50 @@ async function fetchPanelState(vaultPath, filter) {
 
 
 /**
+ * POST one guarded memory-panel route. The ONE write path for everything the plugin writes with a
+ * server-side bound (2026-10-15, J1=B step 3 — it used to be local to the settings tab).
+ *
+ * Every memory write from this plugin goes through the memory panel's guarded routes: loopback-only,
+ * Origin-checked, token-checked, and anchored to the SERVER's workspace root. The token is the one the
+ * sidebar proxy stamps for `/memory-panel/*` (`linkServer.token`); the port is the dsh service this
+ * plugin started. Reads of small user-editable frontmatters stay in-process, and so does the agent's
+ * own `/feedback` link lander (see the note on `LinkServer`'s handler) — those are deliberately listed
+ * where they live.
+ */
+async function panelRequest(plugin, path, body) {
+  const port = String(plugin?.settings?.port ?? '').trim();
+  const token = plugin?.linkServer?.token ?? '';
+  if (port === '') throw new Error('未配置 dsh 端口（设置页 → dsh 服务）');
+  const res = await fetch(`http://127.0.0.1:${port}${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-dsh-token': token },
+    body: JSON.stringify(body)
+  });
+  let text = '';
+  try { text = await res.text(); } catch { text = ''; }
+  let json = null;
+  try { json = text === '' ? null : JSON.parse(text); } catch { json = null; }
+  if (!res.ok || json?.ok !== true) {
+    const detail = json?.error ?? (text === '' ? '空响应 —— dsh 服务可能没起来' : text.slice(0, 160));
+    throw new Error(`${path} HTTP ${res.status}：${detail}`);
+  }
+  return json;
+}
+
+/**
+ * `panelRequest` + the user-facing receipt. Never pretend a write landed: on failure the caller gets
+ * `{ ok: false, message }` naming the route and the reason, and the file on disk stays the truth.
+ */
+async function panelRequestWithReceipt(plugin, path, body, okText) {
+  try {
+    const json = await panelRequest(plugin, path, body);
+    return { ok: true, message: okText, json };
+  } catch (error) {
+    return { ok: false, message: `dsh 笔记助手：改动没生效 —— ${String(error?.message ?? error)}` };
+  }
+}
+
+/**
  * In-panel preview for hidden memory files. Obsidian's vault index excludes
  * dot-folders (verified in the 1.13.7 bundle: any path segment starting with
  * "." is hidden), so .deepseek files cannot be opened through openLinkText or
@@ -3287,25 +3333,22 @@ class MemoryView extends ItemView {
     }
   }
 
-  feedback(rel, action) {
+  async feedback(rel, action) {
     const parts = rel.split('/');
-    const filePath = join(this.vaultPath(), ...parts);
-    try {
-      if (action === 'forget') {
-        archiveMemoryFile(this.vaultPath(), parts);
-      } else {
-        const result = applyFeedback(filePath, action);
-        if (!result.ok) {
-          new Notice(result.message);
-          return;
-        }
-      }
-      new Notice(FEEDBACK_MESSAGES[action]);
-    } catch (error) {
-      new Notice(`操作失败：${String(error)}`);
-      return;
-    }
-    this.render();
+    if (parts.some((part) => part === '' || part === '.' || part === '..')) return;
+    const vaultPath = this.vaultPath();
+    // Through the guarded routes, like every other write from this plugin (2026-10-15). Before this,
+    // these buttons edited the card IN PROCESS — the one write path with no token wall, no Origin check
+    // and no server-anchored root, which is exactly what D2 (2026-09-26) removed everywhere else. The
+    // `root` in the body is not a trust input: the route re-validates it against the SERVER's workspace
+    // registry (`resolveAllowedRoot`), which is why the client-side `parts` check is only an early exit.
+    const body = action === 'forget'
+      ? { rel, root: vaultPath }
+      : { rel, action, root: vaultPath };
+    const path = action === 'forget' ? panelRoute('archive') : panelRoute('feedback');
+    const result = await panelRequestWithReceipt(this.plugin, path, body, FEEDBACK_MESSAGES[action] ?? '已记录');
+    new Notice(result.message, result.ok ? 3000 : 8000);
+    if (result.ok) this.render();
   }
 
   cardRow(parent, card) {
@@ -4097,42 +4140,19 @@ class DshObsidianSettingTab extends PluginSettingTab {
         return {};
       }
     })();
-    // D2 (2026-09-26): every memory WRITE from this tab now goes through the memory panel's guarded
+    // D2 (2026-09-26): every memory WRITE from this tab goes through the memory panel's guarded
     // routes — loopback-only, Origin-checked, token-checked, and anchored to the SERVER's workspace
     // root. That is the same boundary the panel already has; the in-process path had none of it.
     // Reads stay in-process (the `readFileSync` calls above and below).
     //
-    // The token is the one the sidebar proxy stamps for `/memory-panel/*` (`linkServer.token`), and the
-    // port is the dsh service this plugin started.
-    const panelWrite = async (path, body) => {
-      const port = String(this.plugin.settings.port ?? '').trim();
-      const token = this.plugin?.linkServer?.token ?? '';
-      const res = await fetch(`http://127.0.0.1:${port}${path}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-dsh-token': token },
-        body: JSON.stringify(body)
-      });
-      let text = '';
-      try { text = await res.text(); } catch { text = ''; }
-      let json = null;
-      try { json = text === '' ? null : JSON.parse(text); } catch { json = null; }
-      if (!res.ok || json?.ok !== true) {
-        const detail = json?.error ?? (text === '' ? '空响应 —— 服务可能没起来' : text.slice(0, 160));
-        throw new Error(`${path} HTTP ${res.status}：${detail}`);
-      }
-      return json;
-    };
-    // Never pretend a write landed: on failure the user gets a Notice naming the route and the reason,
-    // and the file on disk stays the truth (reopening the tab shows the real value).
+    // 2026-10-15: the request/receipt pair moved to module scope (`panelRequest` /
+    // `panelRequestWithReceipt`) because the memory panel's own card buttons (✅/❌/忘掉) are the same
+    // kind of write and were still running in-process — one write path, one guard, one place to fix.
+    const panelWrite = (path, body) => panelRequest(this.plugin, path, body);
     const writeOrNotice = async (path, body, okText) => {
-      try {
-        await panelWrite(path, body);
-        new Notice(okText, 3000);
-        return true;
-      } catch (error) {
-        new Notice(`dsh 笔记助手：改动没生效 —— ${String(error?.message ?? error)}`, 8000);
-        return false;
-      }
+      const result = await panelRequestWithReceipt(this.plugin, path, body, okText);
+      new Notice(result.message, result.ok ? 3000 : 8000);
+      return result.ok;
     };
     const addFlagSetting = (name, desc, field) => new Setting(containerEl)
       .setName(name)

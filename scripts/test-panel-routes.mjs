@@ -450,8 +450,13 @@ try {
       .every((name) => derivedRoutes.includes(name)), derivedRoutes.join(', ') || '(none derived)');
   // The negative assertion must look at the CLIENT block only: `main.js` also embeds the contract
   // module's own source (`PANEL_ROUTES = [...]`), where those same strings legitimately live.
+  //
+  // The anchor follows the 2026-10-15 extraction: `panelWrite` is now a one-line delegate to the
+  // module-scope `panelRequest` (the panel's card buttons share it), so it is no longer an `async`
+  // arrow with a body. Anchoring on the exact old text made this assertion measure an empty string —
+  // i.e. it "passed" by looking at nothing. Same failure shape as the `appendedHelper` marker.
   const settingsBlock = (() => {
-    const from = built.indexOf('const panelWrite = async (path, body) => {');
+    const from = built.search(/const panelWrite = \(?path, body\)? =>/);
     const to = built.indexOf('const addFlagSetting');
     return from >= 0 && to > from ? built.slice(from, to) : '';
   })();
@@ -477,6 +482,13 @@ try {
     /vault\.on\('modify', this\.vaultChangeHandler\)/.test(built)
     && /vaultChangeTimer = setTimeout/.test(built)
     && /clearTimeout\(this\.vaultChangeTimer\)/.test(built));
+  // The panel's own card buttons (✅/❌/忘掉) were the LAST in-process write path (2026-10-15): they
+  // edited the card directly, with no token wall, no Origin check and no server-anchored root — the
+  // exact shape D2 removed from the settings tab. They now POST the same guarded routes.
+  check('artifact: the panel\'s card buttons write through the guarded routes (not in process)',
+    /async feedback\(rel, action\)/.test(built)
+    && /panelRoute\('archive'\) : panelRoute\('feedback'\)/.test(built)
+    && /await panelRequestWithReceipt\(this\.plugin, path, body/.test(built));
   check('artifact: no in-process MEMORY_ADMIN write wrapper is left in the plugin',
     !/MEMORY_ADMIN\.setCapturePolicyMode\(/.test(built)
     && !/MEMORY_ADMIN\.setSessionCapture\(/.test(built)

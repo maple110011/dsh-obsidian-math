@@ -3,6 +3,27 @@
 > **范围**：**整个仓库**，不只是记忆子系统（本文原名「记忆系统变更日志」、位于 `docs/memory/`，2026-09-11 提升到 `docs/changelog.md`——因为它的内容早已超出记忆子系统，而目录位置在说"这是记忆那摊事"）。
 > **与根 `CHANGELOG.md` 的分工**：根文件是**发布摘要**（每个版本面向用户「改了什么」）；本文是**维护者细账**（为什么这么改、排查过程、实测数字、被否决的方案）。**最新在上。**
 
+## 2026-10-15 · 第 6 步第三刀：面板卡片按钮的写路径也搬进守卫路由（**已实现**）
+
+**来源**：J1=B / 耦合评估 §3 C4-1。上一刀搬走读路径后，`applyFeedback` 与 `archiveMemoryFile` 还剩**两处**消费者：① 面板自己卡片上的 ✅/❌/**忘掉** 按钮（`MemoryView.feedback()`，进程内直接改卡）；② **agent 渲染的 `/feedback` 链接**（LinkServer 的落地页）。① 是**唯一一条没有 token 墙、没有 Origin 校验、没有服务端锚定 root 的写路径**——正是 D2（2026-09-26）在设置页已经消灭的那种形状，只是当时漏了面板按钮。
+
+**改了什么**
+
+1. **请求/回执两个助手提升到模块作用域**：`panelRequest(plugin, path, body)` 与 `panelRequestWithReceipt(plugin, path, body, okText)`（原来只在设置页里，叫 `panelWrite`/`writeOrNotice`）。设置页改成两行委托，**行为不变**。
+2. **`MemoryView.feedback(rel, action)` 改 async、走守卫路由**：`forget` ⇒ `/memory-panel/archive`，其余动作 ⇒ `/memory-panel/feedback`；回执取自服务端 JSON（原先用本地 `FEEDBACK_MESSAGES` 文案，现在服务端的 `applyFeedback` 自己返回消息，前端文案只作兜底）。body 里的 `root` **不是信任输入**——路由会用服务端自己的 workspace 注册表再校验一次（`resolveAllowedRoot`），客户端那段 `parts` 检查只是提前退出。
+3. **`LinkServer` 的 `/feedback` 落地页刻意保持进程内**，并在 allowlist 注释里写明理由：它是 **agent 渲染的链接的落地页**，由 LinkServer 直接服务；那条路上**没有**代理端口可用（反代可能没绑），交给 HTTP 会是"服务没起来时点反馈链接彻底无响应"。这是一次**有意的例外**，不是遗漏。
+4. 因此 allowlist **仍是 10**（`applyFeedback`/`archiveMemoryFile` 为这一处保留），但"面板写卡绕过守卫"这条不一致消失了。
+
+**顺带修掉一条自查失效**：`test-panel-routes` 里"设置页不再手写路由路径"那条断言，锚点是 `const panelWrite = async (path, body) => {`。助手提升后这行不再以 `async` 开头 ⇒ `indexOf` 返回 −1 ⇒ 断言在**空字符串**上比对，**它自己在无内容可查的情况下"通过"了**。这与上一刀 `appendedHelper` 的标记歧义是同一形态（守卫锚在会变的文本上），锚点已改为形如 `const panelWrite = (path, body) =>` 的搜索。
+
+**验证**
+
+- `test-panel-routes` **67 → 68**：新增"面板卡片按钮走守卫路由（非进程内）"断言（要求 `async feedback(rel, action)` + `panelRoute('archive') : panelRoute('feedback')` + `await panelRequestWithReceipt(...)`）。
+- **变异验证**：把 `feedback()` 退回进程内（`archiveMemoryFile`/`applyFeedback`）⇒ 该条红；恢复后重建、归绿。
+- 全量门禁 **54/54**；文档路由计数 67 → 68（5 处）。
+
+**剩余**：loader 仍未退役——它现在服务的是**恰好 10 个导出**，其中 `applyFeedback`/`archiveMemoryFile` 只服务 `/feedback` 落地页，`pathInside` 是反代自己的包含性检查，`parseMemoryFrontmatter` 服务设置页两处只读文本。**"删掉 loader" 不是一个纯机械动作**：要么给这三类各找一个不依赖嵌入求值的归宿（其中 `/feedback` 需要真机验证），要么接受"loader 保留、但缩到最小注入面"。这一判断已写进评估报告 §4 的状态表。
+
 ## 2026-10-15 · 第 6 步第二刀：内存面板的**读路径**改走服务端，并补上 vault 变更订阅（**已实现**）
 
 **来源**：J1=B。上一刀把 `probeService` 移出 loader 后，剩下的导出里最大的一块是**读路径**：面板用它自己的数据靠 `MEMORY_ADMIN.collectMemoryState` **同步、进程内**读盘——也就是把 `dsh/host/memory-admin.mjs` 求值进 `main.js` 再调。同一份读取逻辑因此存在两份，引擎一改就得重建插件。
