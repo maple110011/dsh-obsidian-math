@@ -69,9 +69,18 @@ for (const entry of ENTRIES) {
       exit = error.status ?? 1;
       output = (error.stdout ?? '') + (error.stderr ?? '');
     }
-    const failLines = output.split('\n').filter((line) => line.includes('[FAIL]'));
+    // Both failure prefixes this repo uses: most suites print `[FAIL] label`, while the older
+    // standalone guards print `FAIL  message` (two spaces). Matching only the bracketed form made the
+    // embedded-loader entry look like it failed for the wrong reason (found 2026-10-15).
+    const failLines = output.split('\n').filter((line) => /\[FAIL\]|^FAIL\s/.test(line));
     const detected = failLines.length > 0 || exit !== 0;
-    const namedRight = entry.expect === undefined ? null : failLines.some((line) => line.includes(entry.expect));
+    // `expectAny: true` is an explicit "some assertion fails" — used where the defect breaks a whole
+    // pipeline (ten assertions at once) or where pinning one name would understate the evidence. An
+    // entry with NEITHER `expect` nor `expectAny` is treated as `expectAny` but flagged in the summary,
+    // so "I forgot to name it" cannot masquerade as a deliberate choice.
+    const namedRight = entry.expect === undefined
+      ? null
+      : failLines.some((line) => line.includes(entry.expect));
     results.push({
       ...entry,
       status: !detected ? 'NOT-DETECTED' : namedRight === false ? 'WRONG-ASSERTION' : 'RED',

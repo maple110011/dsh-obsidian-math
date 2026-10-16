@@ -120,5 +120,52 @@ export const MUTATION_ENTRIES = [
     to: '  const cardWriter = makeCardWriter();',
     gate: 'scripts/test-memory.mjs',
     expect: 'deferred writer gets EVERY card write'
+  },
+  {
+    label: 'unversioned stats file is treated as unknown instead of v1 (breaks every existing install)',
+    file: 'dsh/preset/math-memory.mjs',
+    from: '  if (raw === undefined || raw === null) return RETRIEVAL_STATS_VERSION_MIN;',
+    to: '  if (raw === undefined || raw === null) return null;',
+    gate: 'scripts/test-memory.mjs',
+    // Deliberately checked as "some assertion fails" rather than a named one: this defect breaks the
+    // whole stats pipeline, so TEN assertions redden at once (passive signal, merge, report lines…).
+    // Pinning one name would make the entry look narrower than the evidence.
+    expectAny: true
+  },
+  {
+    label: 'hook-history loses its schemaVersion',
+    file: 'dsh/preset/math-memory.mjs',
+    from: '  return { schemaVersion: HOOK_HISTORY_SCHEMA_VERSION, generatedAt: Date.now(), maxPoints, snapshots };',
+    to: '  return { generatedAt: Date.now(), maxPoints, snapshots };',
+    gate: 'scripts/test-memory.mjs',
+    expect: 'hook history'
+  },
+  {
+    label: 'embedded loader allowlist offers a symbol the body no longer defines',
+    file: 'obsidian/main.template.js',
+    from: 'return { pathInside, parseMemoryFrontmatter,',
+    to: 'return { probeService, pathInside, parseMemoryFrontmatter,',
+    gate: 'scripts/check-embedded-loader.mjs',
+    expect: 'does not evaluate under the loader'
+  },
+  {
+    label: 'canonical engine-shared constant bumped (the two engine copies follow it)',
+    file: 'dsh/preset/engine-shared.mjs',
+    from: 'export const RETRIEVAL_STATS_SCHEMA_VERSION = 1;',
+    to: 'export const RETRIEVAL_STATS_SCHEMA_VERSION = 2;',
+    gate: 'scripts/test-memory.mjs',
+    expectAny: true
+  },
+  {
+    // THE GAP THIS EXTENSION WAS FOR. The shims exist as two copies in two layouts — the published file
+    // and the string `build-obsidian.mjs` generates for the materialized bundle. They had drifted:
+    // the generated hook-frontmatter shim was missing `HOOK_SCHEMA_VERSION` (fixed 2026-10-15), and
+    // nothing noticed. `check-engine-sync.mjs` now asserts the two sets are EQUAL, in both directions.
+    label: 'published engine-shared shim stops re-exporting a symbol the generated copy has',
+    file: 'dsh/host/engine-shared.mjs',
+    from: 'export { contentText, joinFrontmatterLines, setTopField, RETRIEVAL_STATS_SCHEMA_VERSION, RETRIEVAL_STATS_VERSION_KEY } from "../preset/engine-shared.mjs";',
+    to: 'export { contentText, joinFrontmatterLines, setTopField, RETRIEVAL_STATS_VERSION_KEY } from "../preset/engine-shared.mjs";',
+    gate: 'scripts/check-engine-sync.mjs',
+    expect: 'SAME symbols'
   }
 ];

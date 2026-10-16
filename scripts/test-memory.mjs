@@ -671,6 +671,13 @@ const h3 = buildHookHistory(h2, hookCards, '2026-08-16');
 check('history: same day updates in place', h3.snapshots['.deepseek/memory/records/rec-a.md']?.length === 2 && h3.snapshots['.deepseek/memory/records/rec-a.md'][1].date === '2026-08-16');
 const h4 = buildHookHistory(h3, hookCards, '2026-08-17', 3);
 check('history: per-card cap respected', h4.snapshots['.deepseek/memory/records/rec-a.md']?.length <= 3);
+// The file's own format marker (2026-10-15, coupling assessment §4 P3). Without it a reader cannot
+// tell "the shape changed" from "there is no history", and the assertion is cheap: the builder's
+// return value IS what `writeHookHistory` persists. A mutation sweep found this had NO coverage —
+// deleting the field left the whole suite green.
+check('hook history: every snapshot carries the file format marker (schemaVersion)',
+  h1.schemaVersion === 1 && h4.schemaVersion === 1,
+  JSON.stringify({ first: h1.schemaVersion, later: h4.schemaVersion }));
 
 // ── 21. strategy layer (strategy-layer.md) ─────────────────────────────────
 const stratFm = [

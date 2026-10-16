@@ -36,7 +36,7 @@
 // `node scripts/check-engine-sync.mjs --sweep` prints the highest-scoring
 // cross-name pairs and the threshold, without failing — that is how the
 // threshold was chosen and how to re-tune it after a refactor.
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -475,6 +475,78 @@ for (const entry of KNOWN_ESCAPES) {
   staleEscapes += 1;
   check(`KNOWN_ESCAPES entry ${entry.preset} ↔ ${entry.host} no longer looks like the same code`, false,
     `score fell below ${ESCAPE_THRESHOLD} — if it was deduped, remove the entry and say so in docs/changelog.md`);
+}
+
+// ── the flat-sibling SHIMS must cover what `dsh/host/*` actually imports ─────────────────────────
+//
+// WHY (2026-10-15, found by a mutation sweep). The package layout resolves `./engine-shared.mjs` and
+// `./hook-frontmatter.mjs` from `dsh/host/*` through a one-line re-export shim; the offline layout
+// stages the CANONICAL file under that name instead. Adding an export to the canonical file therefore
+// needs the shim updated too — and, for the materialized bundle, `scripts/build-obsidian.mjs`'s
+// `SHIM_SOURCES` string, which GENERATES that shim rather than copying it. Removing a symbol from the
+// host shim left all 468 memory assertions green, because the bundled engine happened to import the
+// others. A missing re-export is silent at build time and an import error at runtime only for the
+// layout that needs it (trap 64's family).
+//
+// ⚠️ WHAT THE ASSERTION IS *NOT*: "the shim mirrors every export of the canonical file". The shims are
+// deliberately PARTIAL — `dsh/host/hook-frontmatter.mjs` re-exports three of the canonical nine, which
+// is correct because only those three are imported from `dsh/host/`. A full-mirror assertion failed on
+// the real tree the first time this ran (2026-10-15); the right question is the one below.
+const SHIM_PAIRS = [
+  { shim: 'dsh/host/engine-shared.mjs', localSpecifier: './engine-shared.mjs' },
+  { shim: 'dsh/host/hook-frontmatter.mjs', localSpecifier: './hook-frontmatter.mjs' }
+];
+const exportedNames = (text) => {
+  const names = new Set();
+  for (const match of text.matchAll(/export\s+(?:async\s+)?(?:function|class|const|let|var)\s+([A-Za-z0-9_$]+)/g)) names.add(match[1]);
+  for (const match of text.matchAll(/export\s*\{([^}]*)\}/g)) {
+    for (const part of match[1].split(',')) {
+      const name = part.trim().split(/\s+as\s+/).pop()?.trim();
+      if (name !== undefined && name !== '') names.add(name);
+    }
+  }
+  return names;
+};
+const hostFiles = readdirSync(join(root, 'dsh', 'host'));
+const buildText = readFileSync(join(root, 'scripts', 'build-obsidian.mjs'), 'utf8');
+for (const pair of SHIM_PAIRS) {
+  const shimText = readFileSync(join(root, pair.shim), 'utf8');
+  const shimNames = exportedNames(shimText);
+  // Names the host tree imports FROM THIS SHIM — the contract the shim exists to satisfy.
+  const consumed = new Set();
+  for (const file of hostFiles) {
+    const source = readFileSync(join(root, 'dsh', 'host', file), 'utf8');
+    for (const match of source.matchAll(/import\s*\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]/g)) {
+      if (match[2] !== pair.localSpecifier) continue;
+      for (const part of match[1].split(',')) {
+        const name = part.trim().split(/\s+as\s+/)[0]?.trim();
+        if (name !== undefined && name !== '') consumed.add(name);
+      }
+    }
+  }
+  const uncovered = [...consumed].filter((name) => !shimNames.has(name));
+  check(`${pair.shim} re-exports every symbol its host consumers import (${pair.localSpecifier})`,
+    uncovered.length === 0,
+    uncovered.length === 0 ? `${consumed.size} consumed, ${shimNames.size} re-exported` : `missing: ${uncovered.join(', ')}`);
+  // The GENERATED copy inside `build-obsidian.mjs` (the bundle's shim) is the SAME shim in the other
+  // layout, so the two re-export sets must be EQUAL — not merely "the generated one offers at least as
+  // much". ⚠️ Two things this check learned the hard way (2026-10-15):
+  //   · the shim's path occurs TWICE in build-obsidian.mjs (a `NOT_EMBEDDED` entry with a reason, and
+  //     `SHIM_SOURCES` with the text); `indexOf` read the first and reported every symbol as missing;
+  //   · an earlier version only checked one direction, so removing a symbol from the PUBLISHED shim was
+  //     not detected (the generated copy still had it) — a mutation sweep reported it as a blind spot.
+  const key = `"${pair.shim}"`;
+  const keyAt = buildText.lastIndexOf(key);
+  const generatedBlock = keyAt < 0 ? '' : buildText.slice(keyAt, keyAt + 1200);
+  const generatedExport = /export\s*\{([^}]*)\}/.exec(generatedBlock);
+  const generated = exportedNames(generatedExport === null ? '' : generatedExport[0]);
+  const onlyPublished = [...shimNames].filter((name) => !generated.has(name));
+  const onlyGenerated = [...generated].filter((name) => !shimNames.has(name));
+  check(`the published and generated ${pair.shim} re-export the SAME symbols`,
+    onlyPublished.length === 0 && onlyGenerated.length === 0,
+    onlyPublished.length === 0 && onlyGenerated.length === 0
+      ? `${shimNames.size} symbols in both`
+      : `published-only: ${onlyPublished.join(', ') || '-'} | generated-only: ${onlyGenerated.join(', ') || '-'}`);
 }
 
 const failed = results.filter((r) => !r).length;
