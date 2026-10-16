@@ -39,15 +39,19 @@ Louck 那篇在 `docs/memory/design.md:180` 与本文 2026-10-01 那条 `origin`
 
 **问题**：能否用 dsh 自带的 `ctx.sessionQuery` 替掉 preset/host **两份手写的会话日志扫描 + zstd 解码**（`math-memory.mjs:452` `decodeZstdSessionLog` ↔ `memory-admin.mjs` 的 `decodeSessionLog`——**`check-engine-sync.mjs` 里最后一对 `KNOWN_ESCAPES`**）与每轮指纹扫描（`cacheTtlMs: 0` ⇒ `math-memory.mjs:5020`）。
 
-**证据（读类型/声明，未运行任何探针）**：
-1. `sessionQuery` 是 Cordis **服务**：`dsh-session-query/lib/types/index.d.ts:23-27` 的 `declare module '@deepseek-ai/cordis' { interface Context { sessionQuery: SessionQueryEngine } }`，`:35` `class SessionQueryEngine extends Service`。
-2. 作用域**向下继承**：`dsh-scope/README.md:12`「Child scopes inherit ancestor contributions… **neither relationship works in reverse**」；`:73`「registration views inherit **DOWN** the chain (a child scope sees its ancestors' layers)」。
-3. preset 由 roster 挂在 **standing scope**（`dsh/preset/agent.cordis.yml:15-16`）⇒ 两个半都在**根的后代**上下文里。
-⇒ **可达性成立（推断，非实测）**；结论与最小首探、证伪条件已登记 `handoff.md` §7。
+**结论：两个半都可达**（读声明 ＋ 读上游 cordis 源码机制 ＋ 现成先例；**未实测**）。
+
+**⚠️ 本节第一版的机制写错了，此处更正**——初版拿 `dsh-scope` 的"作用域向下继承"（`README.md:12/:73`）当理由。**跨平面可见与 fiber 祖先关系无关**：Cordis 的服务解析按 **isolate 标签查根级进程全局 store**——`cordis/src/reflect.ts:237-239` `const key = this.ctx[symbols.isolate][name]; const impl = key && this.store[key]`，`:286-292` 用 `ctx.root[symbols.isolate][name] ??= Symbol(name)` 且重复注册即 throw。而 `dsh-scope` 管的是 **scope-aware 注册表与事件**，它自己 `README.md:101` 就写着「**an arbitrary Cordis service remains context-global** merely because it is called through a scoped context」⇒ 初版是**张冠李戴**。真正的证据是三条：
+
+1. **官方声明**：`dsh-agent-preset-registry/README.md:58`「**A row waiting for a Host service stays mounted** … so startup order does not decide the outcome」；`:95`「**Presets are not security sandboxes**」。
+2. **现成先例，且不必外求**：本仓库 preset 半**今天就在消费 host 平面服务**——`dsh/preset/math-memory.mjs:68` `export const inject = ["tools","fs","systemPrompt","loader"]`（`loader` 由 `cordis-plugin-loader` 提供，`tools`/`systemPrompt` 由 `dsh-base` 行提供）；另有 `dsh-persona` **只**挂 preset，而 `lib/index.js:21` `inject = ["systemPrompt"]` 的 provider 在 host 平面。
+3. `sessionQuery` 是 Cordis 服务：`dsh-session-query/lib/index.js` 的 `super(ctx,"sessionQuery")` ＋ `lib/types/index.d.ts:23-27` 的模块增强。
+
+**⚠️ 一个会把改动做成"静默半死"的形状（本轮新查出）**：`inject` 是**硬门**，而挂载只对 `failed` 抛错、**容忍 `pending`**（`dsh-agent-preset-registry/lib/types/mount.js:236-241`）⇒ 若服务其实够不着，把 `sessionQuery` 加进 `math-memory.mjs:68` 只会留下 `waiting for sessionQuery` 一行，**记忆系统整体不动**。所以首探必须用 `ctx.get()`（`cordis/src/reflect.ts:9-19`：不需要 inject 声明，因此探针不会门住插件）。另两条硬约束：preset 半**不能用静态 bare import**（`--direct` 通道只铺 `PRESET_BODY_FILES`，`note-tools.mjs:46-76` 有现成规避写法）；**`--dump-config` 不是只读**（会重写 profile 的 `cordis.yml`，`dsh/preset/profile-contract.mjs:59-60` 已实测），不要拿它取证。细节与证伪条件见 `handoff.md` §7。
 
 **⚠️ 同轮查到一个更有用的红利**：`dsh-base` 与 `dsh-web-app` 都以 **`openAt: never`** 挂 `session-query-sqlite`（`dsh-base/cordis.patch.yml:143-153`、`dsh-web-app/cordis.patch.yml:27-30`，两个 profile 都未覆盖），而 `never` **只关掉 `searchSessions`/`searchEvents`**——**精确读 / 过滤 / trace 照常可用**。⇒ **替换手写扫描不必打开 SQLite 索引**（`listSessions` / `filterSessions({cwd})` / `filterEvents(id,{text})` 足够）；开 `openAt` 只为拿 FTS5 排名。这把"要不要数据库"与"能不能别再手写解码器"**拆成了两个独立决定**——后者不依赖 P4。
 
-**未做**：本轮只改文档取证与登记惯例，**未改任何代码、未运行探针**；探针的结论与证伪条件见 `handoff.md` §7。
+**未做**：本轮只改文档取证与登记惯例，**未改任何代码、未运行探针**；探针的结论、机制与证伪条件见 `handoff.md` §7。（注：机制段初版写在 `af2df21` 里、引错了 `dsh-scope`，由紧随其后的那次只读取证更正——同一次调查，第二次读的是上游 `cordis` 源码与官方 README，而不是推断。）
 
 ## 2026-10-15 · P5b 的最后一里：面板现在真的显示"本趟改了什么"（**已实现**）
 
