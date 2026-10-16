@@ -26,7 +26,7 @@
 | **上面三件事里需要用户拍板的项（A1–A7 / B1–B5 / C1–C6）** | [`docs/pending-decisions-2026-09-26.md`](docs/pending-decisions-2026-09-26.md)——**未拍板前不要替用户动代码** |
 | 记忆系统的当前实现规格 | [`docs/memory/design.md`](docs/memory/design.md) |
 | 每条行为/契约**为什么**变成现在这样 | [`docs/changelog.md`](docs/changelog.md) |
-| 面向用户的版本变更 | [`CHANGELOG.md`](CHANGELOG.md) |
+| 面向用户的版本变更 | [`CHANGELOG.md`](CHANGELOG.md)——写法见 [`docs/release.md`](docs/release.md) §5（四类小节、**一条一句话**、不写原因与内部说法） |
 | 面板/路由/信任边界 | [`docs/memory/control-panel.md`](docs/memory/control-panel.md) |
 | **Obsidian 插件设置 / dsh 设置 / 记忆面板 三个面怎么分工**（含"为什么不算双写者"的查证过程） | [`docs/settings-surfaces-2026-09-26.md`](docs/settings-surfaces-2026-09-26.md) |
 | **为什么用独立端口 / 两套用途的隔离边界**（含"端口解决不了什么"） | [`docs/port-and-isolation.md`](docs/port-and-isolation.md) |
@@ -60,7 +60,7 @@
    - **盲区已部分补上（2026-09-26）**：守卫新增**与名字无关的 token-shape 扫描**——把 preset 的每个顶层声明与 host 的每个顶层声明两两比较（**对数随符号数变化：不要在这里写死，跑 `--sweep` 看它打印的实跑值**；这里曾写"实测 3225 对"，2026-10-15 复跑已是 **3803** 对——见 `docs/coupling-assessment-2026-10-15.md` §C5），超过阈值（0.70，落在实测断层里）就必须登记在 `KNOWN_ESCAPES` 里并写明理由，且**条目过期也是失败**（去重之后必须删条目）。`node scripts/check-engine-sync.mjs --sweep` 会打印最高分的跨名对与阈值，便于重新定标。当前 **2 对已被守卫看见**（原 4 对，两对已在 2026-09-26 合并掉）：`decodeZstdSessionLog`/`decodeSessionLog`（`dedup`：合并要把**解压器参数化**）与**结构性**的那一对 `runSessionCapture`/`scanSessionCapture`（host 把 112 行循环拆了出去，所以真实循环体现在由这个扫描比对，而不是那个 10 行包装）。变异验证：改名 host 侧一个函数 ⇒ 新对与过期两条同时红；给白名单那一对灌入噪声使相似度掉到 0.598 ⇒ 过期条红。
    - **扫描还覆盖共享模块（2026-09-26）**：合并之后，"把 `dsh/preset/engine-shared.mjs` 里的助手**拷回某一个引擎**"不会产生引擎间配对，于是两两扫描看不见它 ⇒ 现在把共享模块与**两个引擎**都比一遍（任意名字、超阈值即失败，**没有豁免表**：命中就等于"这个助手有两份"）。变异验证 **M14**：把 `contentText` 拷回 host 并改名 ⇒ 红（0.804）。
    - **待做的去重（P2-B）**：**已合并 2 对**（2026-09-26，规范文件 `dsh/preset/engine-shared.mjs` + `dsh/host/engine-shared.mjs` shim：`contentText`/`captureContentText`、`setTopField`/`setTopFieldText`）；**只剩 1 对**：`decodeZstdSessionLog`/`decodeSessionLog`——合并要把**解压器参数化**（host 侧走的是嵌入加载器注入的 `zstdDecompressSync`，见 `KNOWN_DIVERGENT` 为 `readSessionHeader` 记下的同一偏离）。合并时**必须**同步删掉对应的 `KNOWN_ESCAPES` 条目，否则守卫会因"条目过期"报红——这是故意的。合并形态就用那套"规范实现 + 同名 shim"；`setTopField` 那次是**行为变更**（统一到 host 剥空行的版本），并在 `test-memory.mjs` 里补了 7 条断言。
-4. **版本号五处必须一致**：`package.json`、`package-lock.json`、`manifest.json`、`versions.json`、`CHANGELOG.md`（外加 git tag）。改完跑 `node scripts/check-version-consistency.mjs`。未发布的行为改到 `CHANGELOG.md` 的 `[Unreleased]`，**不要**擅自改版本号——发版是用户的决定。
+4. **版本号必须一致，但"几处"由门禁说了算，不要在这里手写清单**：改完跑 `node scripts/check-version-consistency.mjs`——它比对的不止 `package.json`/`package-lock.json`/`manifest.json`/`versions.json`/`CHANGELOG.md`，还包括 `README.md` 与 `README.zh.md` 的版本行、以及 `docs/handoff.md` 与 `docs/memory/design.md` 的 `> 当前版本：x.y.z` 横幅（此处曾写"五处"，实际是**九处**——门禁逐条打印，2026-10-16 按它的输出更正；**即便这句话本身，第一版也把九写成了八**，所以：永远以门禁输出为准，不要在这里写数）。git tag 也须等于该版本。未发布的行为改到 `CHANGELOG.md` 的 `[Unreleased]`，**不要**擅自改版本号——发版是用户的决定。
 5. **提交前看 `git status`**，只应有你有意的改动。不要提交 `literature/.raw/**`、本地部署产物、真实 vault 数据或任何密钥。
 
 ## 4. 验证：什么才算"通过"
@@ -91,7 +91,7 @@ node scripts/run-gates.mjs --only panel  # 只跑名字含 panel 的
 | 改动性质 | 写在哪 |
 |---|---|
 | 行为/契约变化及其**理由** | `docs/changelog.md`（追加一节，风格同前文） |
-| 面向用户的版本变更 | `CHANGELOG.md`（未发布放 `[Unreleased]`） |
+| 面向用户的版本变更 | `CHANGELOG.md`（未发布放 `[Unreleased]`）——**写法按 `docs/release.md` §5**：四类小节、**一条一句话**、不写原因与内部说法 |
 | 未完成、延期、已知缺口 | `docs/handoff.md` §7——**这是唯一权威的"未做"清单**，完成一项就划掉一项 |
 | 架构/结构变化 | `ARCHITECTURE.md` 与 `docs/memory/design.md` |
 | 陷阱与踩坑 | `docs/handoff.md` §4（带编号、带根因、带复现） |
