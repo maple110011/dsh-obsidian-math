@@ -226,5 +226,23 @@ export const MUTATION_ENTRIES = [
     to: "  'math-memory-client-panel-MISSING',",
     gate: 'scripts/check-profile-contract.mjs',
     expect: 'PINNED-3'
+  },
+  {
+    // P5a follow-up: these two writes used to bypass the card-write seam entirely, so a deferred
+    // writer still EDITED the vault (a report-only probe rewriting user content).
+    label: 'promote writes the card directly again (bypasses the card-write seam)',
+    file: 'dsh/preset/math-memory.mjs',
+    from: '      card.status = "active";\n      cardWriter.setStatusActive(card.filePath);',
+    to: '      const text = readFileSync(card.filePath, "utf8");\n      const block = frontmatterBlock(text);\n      if (block === null) continue;\n      const rewritten = setTopField(block, "status", "active");\n      if (rewritten !== block) writeFileSync(card.filePath, replaceFrontmatterBlock(text, rewritten), "utf8");',
+    gate: 'scripts/test-memory.mjs',
+    expect: 'promote (setStatusActive) goes through the writer'
+  },
+  {
+    label: 'archive move bypasses the card-write seam (renames cards in a report-only pass)',
+    file: 'dsh/preset/math-memory.mjs',
+    from: '    const archiveResult = cardWriter.moveToArchive(root, autoArchiveTargets);',
+    to: '    const archiveResult = moveCardsToArchive(root, autoArchiveTargets);',
+    gate: 'scripts/test-memory.mjs',
+    expect: 'archive MOVE goes through the writer'
   }
 ];

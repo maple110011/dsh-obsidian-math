@@ -1518,6 +1518,32 @@ function makeCardWriter(overrides = {}) {
       }
     },
     /**
+     * Mark a promoted strategy card `status: active`. Before 2026-10-15 the promote loop did this
+     * itself with `readFileSync`/`writeFileSync`, which BYPASSED this seam — so injecting a deferred
+     * writer still rewrote the user's vault, and the seam's own promise ("a deferred writer touches no
+     * card") was false on that path. The disk work is unchanged; it just moved here.
+     *
+     * Returns true when the card ends up stating `status: active` (including "it already did").
+     */
+    setStatusActive: (filePath) => {
+      try {
+        const text = readFileSync(filePath, "utf8");
+        const block = frontmatterBlock(text);
+        if (block === null) return false;
+        const rewritten = setTopField(block, "status", "active");
+        if (rewritten !== block) writeFileSync(filePath, replaceFrontmatterBlock(text, rewritten), "utf8");
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    /**
+     * Move the pass's auto-archive targets out of the vault (the file rename + the per-layer index
+     * relabel). Goes through the seam for the same reason as `setStatusActive`: this is the one write
+     * that makes a card DISAPPEAR, so "a deferred writer leaves the vault alone" must cover it.
+     */
+    moveToArchive: (root, targets) => moveCardsToArchive(root, targets),
+    /**
      * TRUE when this writer did NOT write to disk (it observed or deferred instead). The audit's
      * postconditions are "read the file back and compare" — that check is meaningless for a writer
      * that deliberately wrote nothing, and treating it as a failure would make every no-write probe
@@ -3375,21 +3401,14 @@ export function buildAuditReport(root, helpers) {
 
   // Auto-archive targets (self-correction.md P3): the strict safe subset —
   // active, never user-confirmed, zero-use, long-stale, not the kept side of a
-  // duplicate. Detection always runs; the move happens only when
-  // helpers.autoArchive is true (off by default).
+  // duplicate. Detection always runs; the MOVE happens later (see "the write-back is a
+  // separate step" below), only when `helpers.autoArchive` is true (off by default).
   const autoArchiveTargets = cards.filter((card) =>
     card.status === "active" &&
     card.verified !== "user-confirmed" &&
     card.uses === 0 &&
     card.days !== null && card.days > AUTO_ARCHIVE_UNUSED_DAYS &&
     !keptStems.has(card.rel));
-  let archived = [];
-  let archiveFailures = [];
-  if (helpers.autoArchive === true && autoArchiveTargets.length > 0) {
-    const archiveResult = moveCardsToArchive(root, autoArchiveTargets);
-    archived = archiveResult.moved;
-    archiveFailures = archiveResult.failures;
-  }
 
   // Deterministic promote (self-correction.md P5b): a candidate strategy card
   // that has been used enough and succeeds often enough becomes active.
@@ -3419,11 +3438,11 @@ export function buildAuditReport(root, helpers) {
       continue;
     }
     try {
-      const text = readFileSync(card.filePath, "utf8");
-      const block = frontmatterBlock(text);
-      if (block === null) continue;
-      const rewritten = setTopField(block, "status", "active");
-      if (rewritten !== block) writeFileSync(card.filePath, replaceFrontmatterBlock(text, rewritten), "utf8");
+      // Through the seam — see `makeCardWriter.setStatusActive`. A deferred writer observes the
+      // promotion instead of performing it. `card.status` is updated in memory either way: the report
+      // must describe the pass's DECISION, which is the whole point of a no-write probe.
+      card.status = "active";
+      cardWriter.setStatusActive(card.filePath);
     } catch {
       // best-effort
     }
@@ -3441,10 +3460,35 @@ export function buildAuditReport(root, helpers) {
   // data, not by re-parsing prose), `checklist` is the terse model-facing block,
   // and `human` is what a person reads. All three are derived from the same
   // arrays, so they cannot drift.
-  // `archived` is produced by the move above, so every list built here must
-  // exclude the cards that just left the vault — otherwise the report tells the
-  // user to archive a card it has already archived (the file is gone; the row
-  // would be dead). One set, applied to all sections and to `decisions`.
+  // ── the write-back is a SEPARATE STEP, and it runs HERE (2026-10-15, §4 P5a) ──
+  // Every list built from here on must exclude the cards the move takes out of the vault —
+  // otherwise the report tells the user to archive a card it has already archived (the file is
+  // gone, so the row would be a dead link). One set, applied to all sections and to `decisions`.
+  //
+  // Why the move lives here and not next to the DETECTION it belongs to: it used to sit in the
+  // middle of the analysis (right after `autoArchiveTargets` was computed), which made "the audit
+  // analyses, then writes back" unstatable — the one write that MOVES files was an input to
+  // everything after it, so a reader could not tell which findings described the vault as
+  // analysed and which described the vault after the move. Running it immediately before the
+  // report is assembled makes the boundary explicit: every pass above (promote, structural,
+  // corroboration, and the disk reads in `markPromotedCardsActive`) sees the vault as found;
+  // everything from `archivedRels` down describes the vault AFTER this pass's own write.
+  //
+  // Why deferring it is safe (verified, not assumed):
+  //   · nothing between the old site and this point consumed `archived`/`archiveFailures`;
+  //   · the only disk-reading pass in that span is the promote loop, which requires
+  //     `status === "candidate"` while an archive target requires `status === "active"`
+  //     ⇒ no card can be in both, so the move cannot remove a file that loop is about to read;
+  //   · `moveCardsToArchive`'s index side effect RELABELS links (`[[stem|` → `[[archive/stem|`),
+  //     it does not delete index lines, and index parsing happens much earlier.
+  let archived = [];
+  let archiveFailures = [];
+  if (helpers.autoArchive === true && autoArchiveTargets.length > 0) {
+    // Through the seam: a deferred writer observes the archive decision and leaves the vault alone.
+    const archiveResult = cardWriter.moveToArchive(root, autoArchiveTargets);
+    archived = archiveResult.moved;
+    archiveFailures = archiveResult.failures;
+  }
   const archivedRels = new Set(archived.map((item) => item.rel));
   const live = (card) => !archivedRels.has(card.rel);
   // `gain` rides along on every card ref: it is the machine-owned verdict on

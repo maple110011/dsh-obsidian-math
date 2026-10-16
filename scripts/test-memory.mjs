@@ -2254,6 +2254,22 @@ check('archive: a real memory card is still archived',
     '.deepseek/memory/records/seam-card.md': { uses: 4, last_used: '2026-10-10' },
     '__meta__': { calls: 1, empty: 0 }
   }, null, 2));
+  // (2026-10-15) Two MORE write paths that used to bypass this seam entirely — see
+  // `makeCardWriter.setStatusActive` / `.moveToArchive`. With a deferred writer BOTH used to hit the
+  // real filesystem, so the seam's own promise ("a deferred writer touches no card") was false:
+  //   · a promotable strategy card, which the promote loop rewrote with a bare `writeFileSync`;
+  //   · a stale zero-use card, which the archive move renamed out of the vault.
+  // The regression this pins is severe: a report-only probe would EDIT the user's vault.
+  const promoteCard = write('.deepseek/strategy/promote-me.md', [
+    '---', 'title: 可晋升', 'type: strategy', 'status: candidate', 'updated: 2026-10-01',
+    'source: \'[[ep-9]]\'', 'uses: 5', 'success_rate: 0.9', '---', '', '# 卡', ''
+  ].join('\n'));
+  write('.deepseek/strategy/index.md', '# 索引\n');
+  const staleCard = write('.deepseek/memory/records/stale-seam.md', [
+    '---', 'title: 久未使用的低效用卡', 'type: fact', 'status: active', 'updated: 2020-01-01',
+    'source: \'[[ep-1]]\'', 'hook:', '  operator: probability', '  verified: single-source', '  uses: 0', '---', '', '# 卡', ''
+  ].join('\n'));
+  const promoteBefore = readFileSync(promoteCard, 'utf8');
 
   const observed = [];
   const before = readFileSync(seamCard, 'utf8');
@@ -2261,11 +2277,14 @@ check('archive: a real memory card is still archived',
     parseHookFrontmatter,
     tokenize,
     maintainHookStats: true,
+    autoArchive: true,
     cardWriter: {
       __deferred: true,
       syncHookStats: (filePath, uses, lastUsed, gain) => { observed.push({ kind: 'hook', filePath, uses, lastUsed, gain }); return true; },
       syncTopLevelStats: (filePath, uses, lastUsed) => { observed.push({ kind: 'top', filePath, uses, lastUsed }); return true; },
-      setOrigin: (filePath, origin) => { observed.push({ kind: 'origin', filePath, origin }); return true; }
+      setOrigin: (filePath, origin) => { observed.push({ kind: 'origin', filePath, origin }); return true; },
+      setStatusActive: (filePath) => { observed.push({ kind: 'promote', filePath }); return true; },
+      moveToArchive: (root, targets) => { observed.push({ kind: 'archive', count: targets.length }); return { moved: [], failures: [] }; }
     }
   });
   const after = readFileSync(seamCard, 'utf8');
@@ -2274,6 +2293,15 @@ check('archive: a real memory card is still archived',
     && observed.some((call) => call.kind === 'hook' && call.uses === 5)
     && seamReport.postconditions.statsFailures.length === 0,
     JSON.stringify({ calls: observed.length, uses: observed.map((c) => c.uses), unchanged: after === before, failures: seamReport.postconditions.statsFailures }));
+  // …and the two paths that used to bypass the seam are covered by it now.
+  check('card-write seam: promote (setStatusActive) goes through the writer, not a bare writeFileSync',
+    observed.some((call) => call.kind === 'promote' && String(call.filePath).endsWith('promote-me.md'))
+    && readFileSync(promoteCard, 'utf8') === promoteBefore,
+    JSON.stringify({ calls: observed.filter((c) => c.kind === 'promote').length, unchanged: readFileSync(promoteCard, 'utf8') === promoteBefore }));
+  check('card-write seam: the archive MOVE goes through the writer (a report-only pass renames nothing)',
+    observed.some((call) => call.kind === 'archive' && call.count >= 1)
+    && existsSync(staleCard),
+    JSON.stringify({ archiveCalls: observed.filter((c) => c.kind === 'archive'), staleStillThere: existsSync(staleCard) }));
   // The pass must still be usable as a REPORT: the merged value has to be visible in the report even
   // though nothing was written — otherwise "defer the write" would silently mean "lose the finding".
   //
@@ -2289,19 +2317,29 @@ check('archive: a real memory card is still archived',
   rmSync(seamRoot, { recursive: true, force: true });
 }
 
-// ── 33i. the archive write is INSIDE the analysis, so it changes the report ──
+// ── 33i. the archive write is a separate STEP, and what it changes ──
 //
 // WHY THIS IS PINNED (2026-10-15, coupling assessment §4 P5). Splitting `buildAuditReport` into
-// "analysis" and "write-back" looks mechanical, but one write is NOT a side effect of the analysis —
-// it is an INPUT to the rest of it: `moveCardsToArchive` runs mid-function, and every section built
-// afterwards filters by `live(card)`, so an archived card leaves `counts.cards`, `decisions.total`,
-// `sections.unused`/`unverified`/`archiveCandidates` and the ledger's action count. Measured on this
-// fixture: autoArchive off vs on differ in 22 of 122 report fields.
+// "analysis" and "write-back" looked mechanical, but one write is not a side effect of the analysis —
+// it is an INPUT to everything after it: `moveCardsToArchive` used to run mid-function, and every
+// section built afterwards filters by `live(card)`, so an archived card left `counts.cards`,
+// `decisions.total`, `sections.unused`/`unverified`/`archiveCandidates` and the ledger's action count.
+// Measured on this fixture: autoArchive off vs on differ in 22 of 122 report fields.
 //
-// A naive split therefore has to either (a) move the archive after the analysis and recompute those
-// sections — changing what the audit reports — or (b) duplicate the analysis and diff the two reports,
-// which the audit performs twice per day and which would make two audit runs observable. This test is
-// the prerequisite for EITHER of those: it states the dependency so a refactor cannot "fix" it silently.
+// ⚠️ CORRECTION (later the same day, P5a chosen and implemented): that measurement was used to argue
+// the split had to either (a) move the archive after the analysis and recompute those sections —
+// "changing what the audit reports" — or (b) run the analysis twice. **(a) turned out to be a NO-OP for
+// the report**: moving the `moveCardsToArchive` CALL later, while `archivedRels`/`live` are still built
+// at the same point, filters the SAME set, so all 469 assertions passed unchanged. The coupling was
+// STRUCTURAL (a move hidden in the middle of the analysis), not semantic. The teachable part: the
+// "22 of 122 fields" figure describes what ARCHIVING changes, not what MOVING THE CALL changes —
+// conflating the two is what made option (a) look like a behaviour change. Option (b) remains
+// available and would change the report, which is why it still needs a decision; (a) needed none.
+//
+// What this test pins is the dependency as it now stands: with `autoArchive` on, one card leaves the
+// vault and the report's live lists shrink accordingly, while the SAME vault with it off keeps the card
+// and reports it as a candidate. If a future refactor makes those two runs agree, the audit's output
+// changed silently — that is what these assertions exist to prevent.
 {
   const archiveHelpers = (autoArchive) => ({ parseHookFrontmatter, tokenize, maintainHookStats: false, autoArchive });
   const buildArchiveFixture = () => {
