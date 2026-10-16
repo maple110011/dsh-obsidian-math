@@ -179,7 +179,12 @@ try {
 // Every name the template reads off MEMORY_ADMIN must be in the allowlist —
 // that is the drift this guard exists to catch. Both access shapes count:
 // `const x = MEMORY_ADMIN.y;` and a direct `MEMORY_ADMIN.y` inside a method.
-const consumed = [...new Set([...template.matchAll(/MEMORY_ADMIN\.(\w+)/g)].map((m) => m[1]))];
+// Comments are stripped first: a doc comment that NAMES the symbol it replaced (e.g. "the panel used to
+// call MEMORY_ADMIN.collectMemoryState") is not a consumer, and counting it made the allowlist unable to
+// ever shrink — retiring a symbol left the comment behind and the guard demanded it back. Same trap as
+// trap 65 (a regex copied into a place that only reads text): anchor on code, not on prose.
+const codeOnly = (text) => text.split('\n').filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line)).join('\n');
+const consumed = [...new Set([...codeOnly(template).matchAll(/MEMORY_ADMIN\.(\w+)/g)].map((m) => m[1]))];
 const missingFromAllowlist = consumed.filter((name) => !allowlist.includes(name));
 if (missingFromAllowlist.length > 0) {
   fail(`the allowlist is missing template-consumed symbols: ${missingFromAllowlist.join(', ')}`);

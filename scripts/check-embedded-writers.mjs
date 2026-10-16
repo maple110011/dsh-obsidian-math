@@ -80,9 +80,22 @@ const factory = new Function(
 const ADMIN = factory(existsSync, mkdirSync, writeFileSync, readFileSync, readdirSync, statSync, renameSync, join, dirname, zstdDecompressSync, openSync, readSync, closeSync, http);
 
 check('embedded loader materializes a MEMORY_ADMIN object', ADMIN !== null && typeof ADMIN === 'object');
-const required = ['applyFeedback', 'archiveMemoryFile', 'setCapturePolicyMode', 'setSessionCapture', 'frontmatterSpan', 'replaceFrontmatter', 'pathInside', 'runSessionCapture'];
-const missing = required.filter((k) => typeof ADMIN?.[k] !== 'function');
-check('embedded loader exposes every writer the template consumes', missing.length === 0, missing.join(','));
+// The symbols the EMBEDDED plugin actually consumes from the loader (verified by
+// `check-embedded-loader.mjs`, which reads the template's `MEMORY_ADMIN.<name>` accesses and the
+// loader's own allowlist). Retired on 2026-10-15 (J1=B step 1): `setCapturePolicyMode`,
+// `setSessionCapture`, `frontmatterSpan`, `replaceFrontmatter` — the first two moved to the guarded
+// HTTP routes back in D2 (2026-09-26) and the last two are pure helpers with no caller; keeping them
+// here asserted a writer the plugin no longer had, i.e. the guard was pinning a shape that had gone.
+const required = ['applyFeedback', 'archiveMemoryFile', 'pathInside', 'runSessionCapture', 'parseMemoryFrontmatter', 'daysSinceText', 'countUncapturedSessions', 'readCaptureState', 'archiveOldEpisodes'];
+// NOT every consumed symbol is a function: `FEEDBACK_MESSAGES` is the receipt-string table. Asserting
+// `typeof === 'function'` for it (as this guard used to do for everything) would demand the symbol be
+// something it never was — the guard now separates "callable" from "present".
+const requiredValues = ['FEEDBACK_MESSAGES'];
+const missing = [
+  ...required.filter((k) => typeof ADMIN?.[k] !== 'function'),
+  ...requiredValues.filter((k) => ADMIN?.[k] === undefined || ADMIN?.[k] === null)
+];
+check('embedded loader exposes every symbol the template consumes', missing.length === 0, missing.join(','));
 
 const root = mkdtempSync(join(tmpdir(), 'dsh-embedded-'));
 mkdirSync(join(root, '.deepseek', 'memory', 'records'), { recursive: true });

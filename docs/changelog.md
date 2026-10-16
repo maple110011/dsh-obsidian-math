@@ -3,6 +3,32 @@
 > **范围**：**整个仓库**，不只是记忆子系统（本文原名「记忆系统变更日志」、位于 `docs/memory/`，2026-09-11 提升到 `docs/changelog.md`——因为它的内容早已超出记忆子系统，而目录位置在说"这是记忆那摊事"）。
 > **与根 `CHANGELOG.md` 的分工**：根文件是**发布摘要**（每个版本面向用户「改了什么」）；本文是**维护者细账**（为什么这么改、排查过程、实测数字、被否决的方案）。**最新在上。**
 
+## 2026-10-15 · 第 6 步第二刀：内存面板的**读路径**改走服务端，并补上 vault 变更订阅（**已实现**）
+
+**来源**：J1=B。上一刀把 `probeService` 移出 loader 后，剩下的导出里最大的一块是**读路径**：面板用它自己的数据靠 `MEMORY_ADMIN.collectMemoryState` **同步、进程内**读盘——也就是把 `dsh/host/memory-admin.mjs` 求值进 `main.js` 再调。同一份读取逻辑因此存在两份，引擎一改就得重建插件。
+
+**改了什么**
+
+1. **`fetchPanelState`**（模板作用域新函数）：面板改从 `/memory-panel/state` 取数据——那是 dsh 宿主**本来就提供**的同一份数据，且在 loopback + Origin + token 边界之后；token 与 settings 端口沿用设置页写入那套（已验证的路径）。失败**报错**（"服务没起来" 与 "你还没有记忆" 必须在界面上看得出区别），绝不渲染成空面板。
+2. **`render()` / `renderBody()` 改 async**：`body.empty()` 与错误兜底留在 `render()`，数据获取在 `renderBody()`。调用点里 `this.render()` 不 await（工具栏与定时器保持响应），拒绝在 `render()` 内部处理。
+3. **补上 vault 变更订阅**（`modify`/`create`/`delete`，400 ms 去抖，`onClose` 清理定时器）：这是评估报告 §C6.5 记下的那个缺口——体检与 agent 都在面板背后写卡，而**此前没有任何东西会重新渲染**，用户看到的数字一直是旧的。也正是它让"把同步读改成异步取"在体验上不失分。
+4. **清掉 13 个零调用者导出**：读路径一走，`collectMemoryState`/`readAuditText`/`titleOf` 随之失去唯一调用者；另有 9 个是 D2（2026-09-26）把设置页写入改走路由后**遗留的别名**（`setHookField`/`setTopField`/`setCapturePolicyMode`/`setMemoryBudget`/`setMemoryConfigFlag`/`setSessionCapture`/`readSessionCaptureEnabled`/`frontmatterSpan`/`replaceFrontmatter`）。loader 的 allowlist **23 → 10**。
+
+**顺带修掉三处守卫缺陷**（都是这次改动暴露的）
+
+- `check-embedded-loader` 的"模板消费了什么"**扫到了注释**：我写的说明注释里提到 `MEMORY_ADMIN.collectMemoryState`，守卫就要求 allowlist 保留它——**退役一个符号后注释还在，allowlist 就永远缩不掉**。现在先剥注释行再扫（与陷阱 65 同族：锚在代码上，不锚在散文上）。
+- `check-embedded-writers` 的 `required` 列表**钉住了一个已经消失的形状**（4 个已退役的写者），且把非函数的 `FEEDBACK_MESSAGES` 也按 `typeof === 'function'` 断言。现在列表与模板实际消费者一致，并把"可调用"与"存在"分开断言。
+- 该守卫的 prologue **仍把 `http` 当第 14 个注入绑定**，而上一刀已把它从 loader 参数表删掉（多传的实参被忽略，静默）。已在注释里标明；参数表派生留作下一刀（与陷阱 116 的"手工镜像模板常量"同族）。
+
+**验证**
+
+- `check-embedded-loader`：`allowlist covers all 10 MEMORY_ADMIN.* consumers`、`all 10 allowlisted symbols resolve`、两条自检绿；`check-embedded-writers` 绿。
+- `test-panel-routes` **65 → 67**：新增两条 artifact 断言——①面板经 `await fetchPanelState` 取数且 `renderBody` 是 async（旧的同步读在这条断言下红），②订阅了 vault 变更且带去抖与清理。
+- **变异验证 ①**：把读路径退回 `collectMemoryState` ⇒ 红（"reads its state over the guarded route"）；**变异验证 ②**：删掉 `vault.on('modify')` 订阅 ⇒ 红（"subscribes to vault changes"）；两次都恢复后重建、归绿。
+- 全量门禁 **54/54**；文档计数随路由数 65 → 67 更新（5 处）。
+
+**剩余**：loader 还剩 **10 个导出**（`applyFeedback`/`archiveMemoryFile` 是最后一条**进程内写路径**，`/feedback` 的 CSRF 守卫与 `test-link-server.mjs` 的抽取夹具要一起改；`pathInside` 是反代自己的包含性检查，可能永远留在插件侧）。这三件做完 loader 才能整体删除。
+
 ## 2026-10-15 · 第 6 步第一刀：把 `probeService` 移出嵌入 loader（**已实现**）
 
 **来源与目标**：J1=B（退役 Obsidian 侧嵌入 loader）的第一小步。loader 的 23 个导出里，`probeService` 是**唯一当初没有理由待在体内**的那个——它进体内只因"体内能拿到 `http`"（注释原文如此），而 `obsidian/main.template.js` 顶层本来就 `const http = require('http')` 给反代用。把它搬出去，同时让 loader 的**注入参数表少一项**（`http` 不再注入），是本仓库"减少注入面"的直接收益。

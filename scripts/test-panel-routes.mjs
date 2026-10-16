@@ -463,6 +463,20 @@ try {
     && !settingsBlock.includes("'/memory-panel/session-capture-toggle'") && !settingsBlock.includes("'/memory-panel/injection-budget'"));
   check('artifact: an unknown route name throws instead of posting to a path nobody serves',
     /契约里没有路由/.test(built) && /PROFILE_CONTRACT\.panelRoutes/.test(built));
+  // J1=B first slice (2026-10-15): the memory panel's DATA now comes from `/memory-panel/state` over the
+  // proxied loopback instead of a synchronous in-process scan of the vault through the embedded engine.
+  // Pinned here because the old shape was invisible in the artifact: `renderBody` looked the same
+  // whether its `state` came from the loader or from the server.
+  check('artifact: the panel reads its state over the guarded route, not from the embedded engine',
+    /async renderBody\(body\)/.test(built)
+    && /await fetchPanelState\.call\(this, this\.vaultPath\(\), this\.filter\)/.test(built)
+    && !/const state = collectMemoryState\(/.test(built));
+  // …and it must re-read when the VAULT changes: the audit and the agent rewrite cards behind the
+  // panel's back, and nothing re-rendered before this (assessment §C6.5).
+  check('artifact: the panel subscribes to vault changes (debounced) so the audit\'s writes show up',
+    /vault\.on\('modify', this\.vaultChangeHandler\)/.test(built)
+    && /vaultChangeTimer = setTimeout/.test(built)
+    && /clearTimeout\(this\.vaultChangeTimer\)/.test(built));
   check('artifact: no in-process MEMORY_ADMIN write wrapper is left in the plugin',
     !/MEMORY_ADMIN\.setCapturePolicyMode\(/.test(built)
     && !/MEMORY_ADMIN\.setSessionCapture\(/.test(built)

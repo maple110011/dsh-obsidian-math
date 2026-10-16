@@ -177,7 +177,7 @@ const MEMORY_ADMIN = (() => {
     // template's own scope could not lend it. That function now lives in the template next to the
     // proxy (same `http`), so the injected body is shorter and the loader's parameter list loses
     // `http` — see `check-embedded-loader.mjs`, which pins both lists.
-    + '\nreturn { pathInside, frontmatterSpan, replaceFrontmatter, setHookField, setTopField, setCapturePolicyMode, applyFeedback, archiveMemoryFile, archiveOldEpisodes, parseMemoryFrontmatter, titleOf, daysSinceText, collectMemoryState, readAuditText, FEEDBACK_MESSAGES, runSessionCapture, countUncapturedSessions, readCaptureState, setSessionCapture, readSessionCaptureEnabled, setMemoryBudget, setMemoryConfigFlag };\n';
+    + '\nreturn { pathInside, parseMemoryFrontmatter, daysSinceText, FEEDBACK_MESSAGES, runSessionCapture, countUncapturedSessions, readCaptureState, applyFeedback, archiveMemoryFile, archiveOldEpisodes };\n';
   return new Function('existsSync', 'mkdirSync', 'writeFileSync', 'readFileSync', 'readdirSync', 'statSync', 'renameSync', 'join', 'dirname', 'zstdDecompressSync', 'openSync', 'readSync', 'closeSync', body)(
     existsSync, mkdirSync, writeFileSync, readFileSync, readdirSync, statSync, renameSync, join, dirname, zstdDecompressSync, openSync, readSync, closeSync
   );
@@ -464,25 +464,25 @@ function normalizeVaultRelPath(raw) {
 }
 
 /**
- * Set `field: value` inside a block-style hook block (appends the line when
- * absent). Returns the new frontmatter text, or null when there is no
- * block-style hook (flow-style `hook: { ... }` is left untouched).
- */
-const setHookField = MEMORY_ADMIN.setHookField;
-
-/** Set a top-level (non-indented) frontmatter field, appending when absent. */
-const setTopField = MEMORY_ADMIN.setTopField;
-
-/**
- * Update one capture-policy mode in the vault's .deepseek/capture-policy.md
- * (host side, minimal frontmatter diff; also refreshes the updated date).
- * The settings page dropdowns call this so policy edits never need a text
- * editor; the model is still forbidden from touching the file.
+ * The remaining IN-PROCESS uses of the embedded engine. Everything else that used to be re-exported
+ * here is gone (J1=B, 2026-10-15):
  *
- * D2 (2026-09-26): the four IN-PROCESS write wrappers that used to sit here are gone. The settings
- * page's writes now go through the same guarded HTTP routes the memory panel uses (`panelWrite` inside
- * the settings tab below), so there is ONE write path and ONE trust boundary instead of two — the
- * in-process path was the one without a token wall or an Origin check. Reads stay in-process.
+ *   · **read side** — the memory panel now reads `/memory-panel/state` over HTTP
+ *     (`fetchPanelState`), so `collectMemoryState`, `readAuditText`, `titleOf` and
+ *     `parseMemoryFrontmatter`'s data-layer role all left this file. The settings page still parses
+ *     two small user-editable frontmatters locally (`.deepseek/config.md`, `capture-policy.md`).
+ *   · **six dead re-exports** — `setHookField`, `setTopField`, `setCapturePolicyMode`, `setMemoryBudget`,
+ *     `setMemoryConfigFlag`, `setSessionCapture`, `readSessionCaptureEnabled`, `frontmatterSpan`,
+ *     `replaceFrontmatter`: the settings page's writes moved to the guarded routes back in D2
+ *     (2026-09-26) and the aliases were left behind, so they had ZERO callers. Re-exporting them kept
+ *     the loader's allowlist (and therefore the plugin's embedded injection surface) larger than the
+ *     code needed, which is exactly what `check-embedded-loader.mjs` pins.
+ *
+ * ⚠️ Still needed in-process, and why: `runSessionCapture`/`countUncapturedSessions` (the capture badge
+ * reads the session store), `applyFeedback`/`archiveMemoryFile` (the `/feedback` links the AGENT
+ * renders, and the panel's archive button — the last in-process WRITE path; moving it to the routes is
+ * the next slice), `pathInside` (the proxy's own containment check), `FEEDBACK_MESSAGES`,
+ * `archiveOldEpisodes`, `daysSinceText`.
  */
 const runSessionCapture = (vault, sessionsRoot) => MEMORY_ADMIN.runSessionCapture(vault, sessionsRoot, MEMORY_ADMIN.readCaptureState(vault));
 const countUncapturedSessions = (vault, sessionsRoot) => MEMORY_ADMIN.countUncapturedSessions(vault, sessionsRoot);
@@ -2742,14 +2742,41 @@ const ARCHIVE_CONFIRM_MS = 3000;
 /** Parse frontmatter scalars plus an optional block-style hook block. */
 const parseMemoryFrontmatter = (text) => MEMORY_ADMIN.parseMemoryFrontmatter(text, HOOK_FRONTMATTER.parseHookFrontmatter);
 
-const titleOf = MEMORY_ADMIN.titleOf;
-
 const daysSinceText = MEMORY_ADMIN.daysSinceText;
 
-/** Collect every memory-layer file under the vault for the panel. */
-const collectMemoryState = (vaultPath, filter) => MEMORY_ADMIN.collectMemoryState(vaultPath, filter, HOOK_FRONTMATTER.parseHookFrontmatter);
+/**
+ * The ONE server-side reader for this plugin (J1=B, 2026-10-15).
+ *
+ * WHY THIS EXISTS. The memory panel used to build its data by evaluating the host's engine INSIDE
+ * Obsidian (`MEMORY_ADMIN.collectMemoryState`, i.e. `dsh/host/memory-admin.mjs` inlined into
+ * `main.js`), so the same reader existed twice and any change to the engine had to be rebuilt into the
+ * plugin. The dsh host already serves exactly this data at `/memory-panel/state`, behind the loopback
+ * + Origin + token boundary, so the plugin asks for it instead.
+ *
+ * The token is the same one the sidebar proxy stamps for `/memory-panel/*` (`linkServer.token`), and
+ * the port is the service this plugin started. A failure is reported, never rendered as an empty panel
+ * — "the service is not running" and "you have no memory" must not look alike.
+ */
+async function fetchPanelState(vaultPath, filter) {
+  const port = String(this?.plugin?.settings?.port ?? '').trim();
+  const token = this?.plugin?.linkServer?.token ?? '';
+  if (port === '') throw new Error('未配置 dsh 端口（设置页 → dsh 服务）');
+  const params = new URLSearchParams({ root: vaultPath });
+  if (filter !== undefined && filter !== null && filter !== '') params.set('q', filter);
+  const res = await fetch(`http://127.0.0.1:${port}${panelRoute('state')}?${params.toString()}`, {
+    headers: token === '' ? {} : { 'x-dsh-token': token }
+  });
+  let text = '';
+  try { text = await res.text(); } catch { text = ''; }
+  let json = null;
+  try { json = text === '' ? null : JSON.parse(text); } catch { json = null; }
+  if (!res.ok || json?.ok !== true) {
+    const detail = json?.error ?? (text === '' ? '空响应 —— dsh 服务可能没起来' : text.slice(0, 160));
+    throw new Error(`读取记忆面板数据失败（HTTP ${res.status}）：${detail}`);
+  }
+  return json.state ?? {};
+}
 
-const readAuditText = MEMORY_ADMIN.readAuditText;
 
 /**
  * In-panel preview for hidden memory files. Obsidian's vault index excludes
@@ -2952,7 +2979,28 @@ class MemoryView extends ItemView {
         this.renderNow();
       });
       this.body = this.contentEl.createDiv({ cls: 'dsh-memory-body' });
+      // `render()` is async now (the data comes from the dsh service), so it is NOT awaited here: the
+      // toolbar must stay responsive and the method returns a promise whose rejection is handled inside
+      // `render()` itself (it renders the error into the body).
       this.render();
+      // The panel's data now updates when the VAULT changes (the audit writes cards, the agent writes
+      // cards, the user edits notes), not only when this view is reopened. Before 2026-10-15 nothing
+      // re-rendered it, so a card the audit had just rewritten still showed its old numbers until the
+      // user forced a refresh — `docs/coupling-assessment-2026-10-15.md` C6.5 recorded the missing
+      // listener as the reason the old synchronous read could not simply be swapped for a fetch.
+      // Debounced: one `modify` per keystroke while the agent edits a card would otherwise re-render
+      // the whole panel (and re-request `/state`) that many times.
+      const scheduleRerender = () => {
+        if (this.vaultChangeTimer !== undefined) clearTimeout(this.vaultChangeTimer);
+        this.vaultChangeTimer = setTimeout(() => {
+          this.vaultChangeTimer = undefined;
+          this.render();
+        }, 400);
+      };
+      this.vaultChangeHandler = (_file, _data) => scheduleRerender();
+      this.registerEvent(this.app.vault.on('modify', this.vaultChangeHandler));
+      this.registerEvent(this.app.vault.on('create', this.vaultChangeHandler));
+      this.registerEvent(this.app.vault.on('delete', this.vaultChangeHandler));
       // The badge reads the session log store with SYNCHRONOUS fs calls on the
       // renderer main thread, so it must never sit in front of the first paint.
       // The scan is cache-backed (an unchanged log is one stat, and another
@@ -2973,6 +3021,10 @@ class MemoryView extends ItemView {
       clearTimeout(this.badgeTimer);
       this.badgeTimer = undefined;
     }
+    if (this.vaultChangeTimer !== undefined) {
+      clearTimeout(this.vaultChangeTimer);
+      this.vaultChangeTimer = undefined;
+    }
     if (this.filterTimer !== undefined) {
       clearTimeout(this.filterTimer);
       this.filterTimer = undefined;
@@ -2990,23 +3042,25 @@ class MemoryView extends ItemView {
     this.render();
   }
 
-  render() {
+  async render() {
     writeDebugLog('[memory-view] render start');
     const body = this.body;
     if (body === undefined) return;
     body.empty();
     try {
-      this.renderBody(body);
+      await this.renderBody(body);
     } catch (error) {
+      // The panel's data now comes from the dsh service, so "the service is down" is a REAL state that
+      // must look different from "no memory yet". Name it instead of rendering an empty panel.
       body.createDiv({ cls: 'dsh-memory-error', text: `记忆面板渲染失败：${String(error)}` });
     }
   }
 
-  renderBody(body) {
+  async renderBody(body) {
     // The body is emptied on every render: release any armed 归档 first, or its
     // 3-second timer would later rewrite a button that is no longer in the DOM.
     this.disarmArchive();
-    const state = collectMemoryState(this.vaultPath(), this.filter);
+    const state = await fetchPanelState.call(this, this.vaultPath(), this.filter);
     const layers = this.layerEntries(state);
     const memos = Array.isArray(state.memos) ? state.memos : [];
     const episodes = Array.isArray(state.episodes) ? state.episodes : [];
