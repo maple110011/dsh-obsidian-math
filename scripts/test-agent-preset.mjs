@@ -413,6 +413,52 @@ try {
     const ok = /"ok"\s*:\s*true/.test(created.text);
     check('session/create 返回 ok:true（preset 能挂载）', ok, created.text.slice(0, 400));
     check('失败原因不是 preset 挂载错误', !/failed to mount|invalid config|missing required value/.test(created.text), created.text.slice(0, 400));
+
+    // ── the memory panel's READ route, against a real dsh (2026-10-15) ──────────────────────
+    //
+    // WHY THIS IS HERE. The Obsidian panel's data used to come from an in-process scan of the vault;
+    // it now comes from `GET /memory-panel/state?root=…` (assessment §4 step 6). That change rests on an
+    // assumption no local gate checked: that the route ACCEPTS the root the plugin sends (the plugin
+    // sends the vault path it knows; the route re-anchors it against the SERVER's registry and env).
+    // `test-panel-routes.mjs` exercises the handler in-process with env vars it sets itself, so it can
+    // never catch a disagreement about the root. Here the workspace really is the probe's own
+    // `DSH_WORKSPACE_ROOT`, so a 200 with a `state` envelope is the exact precondition the panel needs
+    // — and a regression to "root not allowed" (or to a non-JSON response) reddens this instead of
+    // showing up as an empty panel in Obsidian.
+    //
+    // The token is unset in this profile (the plugin sets it only for its own child), so the route does
+    // not require one; the header is still sent, because that is what the client does.
+    const panelGet = (path) => new Promise((resolve) => {
+      const req = httpRequest({
+        host: '127.0.0.1',
+        port: launch.port,
+        path,
+        method: 'GET',
+        headers: { host: `127.0.0.1:${launch.port}`, 'x-dsh-token': '' },
+        setHost: false
+      }, (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => resolve({ status: res.statusCode, text: Buffer.concat(chunks).toString('utf8') }));
+      });
+      req.on('error', (error) => resolve({ status: 0, text: String(error) }));
+      req.end();
+    });
+    const stateRes = await panelGet(`/memory-panel/state?root=${encodeURIComponent(workspace)}`);
+    let stateJson = null;
+    try { stateJson = JSON.parse(stateRes.text); } catch { stateJson = null; }
+    check('GET /memory-panel/state 接受插件传来的 root 并返回 state（读路径的真实前提）',
+      stateRes.status === 200 && stateJson?.ok === true && stateJson?.state !== undefined
+      && Array.isArray(stateJson.state.layers !== undefined ? Object.keys(stateJson.state.layers) : stateJson.state.records),
+      `status=${stateRes.status} ${stateRes.text.slice(0, 220)}`);
+    // …and a root the server does NOT own must still be refused: the read path must not have widened the
+    // trust boundary into "whatever the caller says".
+    const foreignRes = await panelGet(`/memory-panel/state?root=${encodeURIComponent(join(tmpdir(), 'dsh-not-ours'))}`);
+    let foreignJson = null;
+    try { foreignJson = JSON.parse(foreignRes.text); } catch { foreignJson = null; }
+    check('GET /memory-panel/state 拒绝服务器不拥有的 root（读路径没有放宽信任边界）',
+      foreignRes.status === 403 && foreignJson?.ok === false,
+      `status=${foreignRes.status} ${foreignRes.text.slice(0, 160)}`);
   }
 } catch (error) {
   check('套件自身未抛异常', false, String(error?.message ?? error));
