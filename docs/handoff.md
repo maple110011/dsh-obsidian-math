@@ -42,7 +42,7 @@
 | **`docs/drag-to-mention-progress-2026-09-25.md`** | **拖拽引用的接续入口（未完成）**：已修好并实测证实的缺陷（客户端半个从未被加载）、**已复现但尚未判定**的那一环（页面收到了投递、草稿却为空）、四个分层探针各自的量法与最近结果、自述诊断的日志格式、夹具坑、以及"探针会改用户持久状态"的教训。**接手拖拽这件事先读它。** |
 | `obsidian/main.template.js` | Obsidian 插件源码：服务管理、LinkServer（/open + /feedback）、MemoryView 面板、全局皮肤 patch 兜底、bootstrap、**命令「在 dsh web 打开记忆面板」+ `memoryPanelUrl` 设置** |
 | `scripts/build-obsidian.mjs` | 把模板 + dsh 文件嵌入 `main.js`（**改共享文件后必跑**） |
-| `scripts/test-memory.mjs` | 零 token 记忆回归（478 项断言，进 `npm test`） |
+| `scripts/test-memory.mjs` | 零 token 记忆回归（486 项断言，进 `npm test`） |
 | `scripts/test-panel-routes.mjs` | `/memory-panel` 路由信任边界回归（69 项断言：跨源拒绝、root 锚定（含**未配置**时拒绝调用方 root）、token、字段校验、写入型端点；进 `npm test`） |
 | `scripts/test-panel-proxy.mjs` | 侧栏反代回归（32 项：权威 cookie、Host 保真、401 透传、升级转发、接线断言 + 11 项侧栏性能注入/皮肤脚本改写回归） |
 | `scripts/test-panel-auth.mjs` | 侧栏握手端到端（8 项，对真实 dsh；未装 dsh 或环境不允许子进程写自身状态时 SKIP） |
@@ -89,7 +89,7 @@
 
 ## 4. 必须知道的坑（勿重蹈覆辙）
 
-> 陷阱条数：118
+> 陷阱条数：120
 
 **为什么这里要写一个数字**：别的文档（`AGENTS.md` §1/§6）要引用"这个仓库有多少条历史陷阱"。**手写的数字会腐烂**——它曾长期写着「69 条」而实际已到 81，读者无法判断该信哪一份。现在这个数字是**机器可读的单一事实源**：`scripts/check-trap-count.mjs` 从本节的编号里数出真值，比对这一行、以及其它引用它的文档；任一处对不上就红。**加一条陷阱 = 同时改这一行**（改完跑那条守卫即可知道自己漏没漏）。
 
@@ -541,6 +541,8 @@
     - **机制**：兼容门禁只读 `peerDependencies` 里 `@deepseek-ai/dsh` / `@deepseek-ai/dsh-*`
       （`dsh-app-boot/lib/index.js:294`），用 `semver.satisfies(…, { includePrerelease: true })` 比对（`:300`）；
       **整个 key 不存在 = 完全不检查**（`:289`）；`dsh.engines.dsh` **门禁根本不读**（全库零命中）。
+      ⚠️ **0.2.1 起口径变化**：门禁改为**优先读顶层 `engines.dsh`**（`dsh-app-boot/lib/index.js:280-285`），
+      有它就忽略 peers；嵌套的 `dsh.engines.dsh` 仍然无人读（见陷阱 119）。本仓库现在两处同值声明。
     - **隔离 `DSH_HOME` 实测**：`>=0.2.0` ✗、`^0.2.0` ✗（都跳过）、`>=0.2.0-rc.2` ✓、`>=0.1.7-rc.2` ✓。
     - **失败信号很弱，必须认得**：不兼容**不会**让 dsh 非零退出 —— 它是 **exit 0 + stderr 一行**
       （`dsh: skipping profile bundle …`）**+ 组合结果被掏空**。只有 `--dump-config-schema` 会 exit 1。
@@ -643,6 +645,33 @@
     - **教训归属**：与坑 79 同族（"报告是线索不是事实"）——**语言/运行时的能力边界也会过期**；
       再叠一条：**"这需要真机"这个判断本身也要先查一遍**，它不是免于取证的通行证。
 
+119. **★ 兼容门禁读的是**顶层** `engines.dsh`，而"看起来像声明"的嵌套 `dsh.engines.dsh` 没有任何读者**（2026-10-18，0.2.1 适配取证）。
+    - **形状**：dsh 0.2.1 的 `unmetRequirements` 先看 `Object.hasOwn(manifest.engines, "dsh")`
+      （`dsh-app-boot/lib/index.js:280-285`），**有它就只用它、忽略 `peerDependencies`**（`:286-297`）。
+      本仓库从 0.1.7 起把范围写在 **`dsh.engines.dsh`**（`package.json` 的 `dsh` 段内），
+      而 0.2.1 全库对**嵌套**字段零命中 ⇒ 它一直是装饰品；真正生效的只有 peer。
+    - **为什么危险**：它**不报错**（门禁回退到 peer，而 peer 恰好同值），于是"声明写在哪个字段"
+      看起来无关紧要；直到某天门禁只认 `engines.dsh`、或两个值漂移，插件才以
+      `skipping profile bundle`（exit 0 + 一行 stderr）**静默停用**——与陷阱 112 是同一族失败形态。
+    - **修法/纪律**：范围**同时**写进顶层 `engines.dsh`（0.2.1+ 门禁）与 `peerDependencies`
+      （0.1.7–0.2.0 门禁），两者必须同值。守卫：`check-version-consistency.mjs` 与
+      `check-plugin-manifest-meta.mjs` 都断言这两条。**生成物也一样**：`local-bundle.mjs` 与
+      `main.template.js` 的物化 manifest 同时写两处，A′ 包才能在两种宿主上都过。
+
+120. **★ 0.2.1 的 `session.header.cwd` 是"会话开始时"的目录，不是当前目录**（2026-10-18，0.2.1 适配取证 + 本机实测）。
+    - **形状**：0.2.1 新增 `workingDirectory` 服务，当前目录是 session projection（键 `workingDirectory`）；
+      `cd` 追加 `working-directory/change` 并更新投影，**`header.cwd` 不被改写**
+      （`dsh-working-directory/lib/index.js:30-40,76-78`；`dsh-session` 全库无 `header.cwd =` 赋值）。
+      而 `dsh-base` 从 0.2.1 起**默认挂载** `working-directory` + `tool-working-directory`
+      （本机 `--dump-config` 实测第 109-112 行）⇒ `cd` 能力默认存在。
+    - **症状**：任何"按会话 cwd 定位工作区/vault"的插件，在会话中途 `cd` 后仍锚在**旧**目录——
+      本插件的记忆注入与 `note_*` 会继续读写旧 vault，**不报错、无日志**（面板侧走
+      `workspaceRegistry`，不受影响）。
+    - **修法**：读当前目录用 `ctx.get("workingDirectory")?.get(session)`（可选服务访问器；
+      0.2.0 无此服务时返回 undefined），**`header.cwd` 只作 fallback**。已落成
+      `note-tools.mjs` 的 `effectiveSessionCwd()`（`math-memory.mjs` 经 helper 绑定 ctx 使用）。
+      ⚠️ **历史会话日志的归属判定仍应读日志头里的 `header.cwd`**（那是"当时"的事实），不要一并改掉。
+
 ## 5. 用户决策记录（不要推翻）
 
 - **单仓**（不拆双 git 仓库），两个产物独立分发（npm 包 + Obsidian 插件）+ 仓库内文献库/面板子系统。
@@ -667,7 +696,7 @@
 ## 6. 工作流命令
 
 ```bash
-npm test                        # 478 项零 token 回归 + 68 项路由回归 + 8 项认证 + 32 项反代 + 安装器 e2e + 漂移 + 五守卫 + 文档一致性 + 中英配对 + 语法检查（= node scripts/run-gates.mjs）
+npm test                        # 486 项零 token 回归 + 69 项路由回归 + 8 项认证 + 32 项反代 + 安装器 e2e + 漂移 + 五守卫 + 文档一致性 + 中英配对 + 语法检查（= node scripts/run-gates.mjs）
 node scripts/build-obsidian.mjs # 改 dsh/ 或模板后重建 main.js
 npm run build:client            # 改 dsh/client-panel/src 后重建 lib/client.js
 node dsh/client-panel/install-into-profile.mjs --dsh-home <home>   # 装面板进 web profile
@@ -813,6 +842,8 @@ dsh plugin --profile web add dsh-math-memory   # 把 preset 加进主 web profil
 | ✅ **插件"从零重建"从未被执行过（已补门禁 2026-09-26）** | 用户报告 `$DSH_HOME` 被清空过**四次**。查证发现结构性空洞：`bootstrapDshConfig()`（服务启动路径上、每次启动都跑、`ensureFile` 幂等）**没有任何门禁执行过** —— `check-embedded-writers` 跑的是内嵌 `memory-admin.mjs`；`check: profile contract` 只验写入清单是派生的、不验真的写；`test: self-provisioned profile` 自己铺 profile、绕过插件引导。**已新增 `scripts/check-bundle-recovery.mjs`（19 条，门禁总数 52→53）**：用 acorn 把出厂 `main.js` 里真正的 `bootstrapDshConfig` 抽出来执行，验四种现场（整个 home 不存在 / 半清空 + 手改代码文件 / 第二次启动幂等 / 别的通道拥有时拒绝且 `force` 真能接管）。变异验证三条（少刷 body 文件、少刷 engine-shared、digest 记成 `{}`）全红。**顺带查实**：全仓只有一处破坏性调用（预设引擎对**内部临时文件**的 best-effort `rmSync`），归档走 `renameSync` ⇒ **插件不可能删用户 vault 数据**；且上次四次清空后 `workspace.json` 只有 2 条、**stray=0**（不同于 2026-09-25 那次的 38 条）。 | 完成 |
 | ✅ **安装器会把 OS 主目录当成 harness home（S0，已修 2026-09-26）** | 用户担心"$home 静默保持用户主目录 ⇒ A′ 会不会重演删库"。**先把话说准：这条防的是"写错地方"，不是"删错地方"。** 查实的：① **没有"删 home"的代码路径** —— `install.mjs` 的删除点只有五处（`presetRoot`、单个文件、`.install-manifest.json`、**已空的** `profileRoot`、`<vault>/.deepseek/cache`），全仓"把 `home`/`dshHome` 当删除目标"的调用 **零命中**，`remove()` 只删传入的那一个路径、不向上走；② **四次清空也不是"递归删错一层"**（第 4 次是 <600 ms 内**有序清空**顶层项 + 改名，执行者未点名），把它归因于 `$home` 算错**与证据不符**；③ 真实后果是**散落写入**（`~\profiles`、`~\skins`）。已加 `assertHarnessHome()`：拒绝"等于 OS 主目录"与"**包含**一个 harness home（`<raw>/.dsh` 存在）"两种形态并**打印实际路径**；逃生口 `--any-home` / `DSH_ALLOW_ANY_HOME=1`。刻意**没**要求"路径必须以 `.dsh` 结尾"（所有安装测试用 `mkdtempSync` 临时目录，硬性要求会把门禁搞红）。守卫 7 条 + **两条分支各自变异验证**（拆"包含"半 ⇒ 3 条红、且原样记录事故损害 `status=0`；拆"等于"半 ⇒ 1 条红）。对应仓库外防灾交接的**缺口 8** | 完成 |
 | ✅ **`uninstall --dry-run` 已逐条核对（2026-09-26）** | `uninstall` **默认就是 dry-run**（执行要加 `--yes`），此前只断言过"keeps the deployed preset body"，而删除动作有六类。先静态排查（所有删除都走 dry-run-aware 的 `remove()`，无裸 `rmSync`/`writeFileSync`），再实测：对 `profile` 与 `vault` 各做整棵树 sha256 快照，跑 `uninstall --purge --purge-data`（不加 `--yes`）→ 计划 44 行、两棵树 **changed/added/removed 全 0**；随后真跑一次 profile **36 → 22** 个文件（证明断言不空洞）。守卫 4 条（整棵树比对）+ 变异验证（把一处 `remove` 换成裸 `rmSync` ⇒ `removed=1` 红）。 | 完成 |
+| ✅ **22 真机部署仍停在 0.7.8（2026-10-18 发现）** | `~/.dsh/profiles/notes-assistant/node_modules/dsh-math-memory` 是 **0.7.8**，`.dsh-math-memory` 是 0.8.0，仓库已 0.8.2 ⇒ 侧栏实际跑的是旧引擎；本轮 0.2.1 适配只在隔离冷启动与进程内套件里验证过。**属用户动作**（重装/重新引导一次），不由 agent 自动部署。 | 待用户部署 |
+| **0.2.1 输入框改动后拖拽引用需人工回归一次** | 0.2.1 改了命令/参数边界、新会话预填、草稿与引用保留；插件落笔依赖宿主的 `[contenteditable="true"]` + 合成 `clipboardData` paste（`composer-drop.mjs:106-128`），这条路径**没有 e2e 保护**。静态核对未见破坏点，但部署新版后应手动拖一篇笔记进输入框确认。 | 中（部署后验证） |
 | ✅ **客户端包 id 冲突留下半改状态（M7，已修 2026-09-26）** | 冲突检查的注释写着"**先**查冲突再下结论"，位置却在**所有写入之后**（包已进 `node_modules/`、暂存已写、`package.json` 已加 `file:` 依赖）⇒ 拒绝后留下半改 profile。现上移到任何写入之前（`findIdOwners` 只读 `*.yml`，不依赖后面的产物），并**删掉**原位置已不可达的 overlay 分支（第二份能互相矛盾的判断）。守卫 6 条（新增 `branch 4b`），判据刻意是"**它什么都没写**"而非"它会报错"；变异验证 5 条红。 | 完成 |
 | ✅ **client 半个安装失败只是"日志级"（M3，已修 2026-09-26）** | 两条路径此前都只打一行日志随后 `Done` + exit 0 ⇒ 记忆面板可以完全不存在而所有信号都说"装好了"。现抽出 `stageClientHalf()`：`ok:false`/抛异常 ⇒ 返回 false；**且不轻信 `ok:true`** —— 后置校验"行指向的包真的带着 `client.js`"才算装上。两条路径把 false 往上传 ⇒ **非零退出且不打印 `Done`**，并说明"面板的其余部分已写入"。判据放在最后一步（native 的 `dsh plugin add` 副作用已经产生，拒绝执行回滚不了任何东西，能守的是"不谎报")。测试缝 `DSH_TEST_FORCE_CLIENT_FAIL=1`（已登记 `docs/env-vars.md` §2）；守卫 4 条（含反恒真）+ 变异验证。 | 完成 |
 | ✅ **`check-doc-counts.mjs` 的顺序断言（已修 2026-09-26）** | 文件头声称断言"numbering must be **1..N** with no repeats and no gaps"，但只查**重复与缺口**、**不查顺序** ⇒ 实测陷阱表里 **73 排在 72 之前**而门禁是绿的。已补顺序断言（`traps[i] !== i+1` 即失败，并报位置与值），**并把那两条真的对调**（只改注释不改数据就是"注释比断言强"的镜像）。变异验证：再对调回去立刻红。 | 完成 |

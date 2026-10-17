@@ -223,6 +223,10 @@ __CHECKS__ 9/9 (1 skipped)
   （`dsh-app-boot/lib/index.js:294`），用 `semver.satisfies(..., { includePrerelease: true })` 比对（`:300`）；
   **整个 key 不存在 = 完全不检查**（`:289`）；
 - `dsh.engines.dsh` 是生态惯例，**门禁不读**它（全库对 `engines.dsh` / `minDsh` 零命中）。
+  ⚠️ **2026-10-18 更正**：这句话只对**嵌套** `dsh.engines.dsh` 成立。0.2.1 起 `dsh-app-boot`
+  的门禁改为**优先读顶层 `engines.dsh`**（有则忽略 peers，`lib/index.js:280-297`），所以本仓库
+  现在两处同值声明；细节见 [`handoff.md`](handoff.md) 陷阱 119 与
+  [`dsh-0.2.1-assessment-2026-10-17.md`](dsh-0.2.1-assessment-2026-10-17.md)。
 
 **决定**：两个字段都保持 `>=0.1.7-rc.2`（`check-version-consistency.mjs` 要求二者一致），
 在两个 README 的宿主要求行**后面**写明"0.2.0-rc.2 已实测"。

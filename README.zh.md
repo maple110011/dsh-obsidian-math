@@ -52,7 +52,7 @@
 
 ## 要求
 - Obsidian 桌面版；Node.js ≥ 22.5；DeepSeek Harness（npm 全局 `@deepseek-ai/dsh`，**要求 ≥ 0.1.7-rc.2**——本版适配了 0.1.7 的 preset 声明机制，见 [`docs/dsh-0.1.7-adaptation.md`](docs/dsh-0.1.7-adaptation.md)；会话数据格式 V3 的适配见 [`docs/dsh-0.1.5-adaptation.md`](docs/dsh-0.1.5-adaptation.md)）；已配置的 DeepSeek 模型。
-  - **同时已在 `0.2.0-rc.2` 上实测**（当前 npm `latest`），而下限**有意**留在 `0.1.7-rc.2`：那个版本仍然可用，本轮审计**没有发现破坏性变更**、只做了契约修正。逐接口的核对与证据见 [`docs/dsh-0.2.0-adaptation.md`](docs/dsh-0.2.0-adaptation.md)。⚠️ **不要**把这个范围收紧成 `>=0.2.0` 或 `^0.2.0`——在 `0.2.0-rc.2` 这类 prerelease 运行时上它**不匹配**，dsh 会**静默跳过**插件的 bundle 层（退出码 0，只有一行 stderr）。
+  - **同时已在 `0.2.1-rc.2` 上实测**（npm `next`；`0.2.0-rc.2` 仍是 `latest`）：兼容范围现在同时写进顶层 `engines.dsh`（dsh 0.2.1 门禁先读的字段）与 `peerDependencies`（旧宿主），会话中途 `cd` 后记忆也不再锚在旧 vault——见 [0.2.1 评估](docs/dsh-0.2.1-assessment-2026-10-17.md)。**同时已在 `0.2.0-rc.2` 上实测**，而下限**有意**留在 `0.1.7-rc.2`：那个版本仍然可用，两轮审计都**没有发现破坏性变更**。逐接口的核对与证据见 [0.2.0 适配记录](docs/dsh-0.2.0-adaptation.md)。⚠️ **不要**把这个范围收紧成 `>=0.2.0` 或 `^0.2.0`——在 `0.2.0-rc.2` 这类 prerelease 运行时上它**不匹配**，dsh 会**静默跳过**插件的 bundle 层（退出码 0，只有一行 stderr）。
 - 默认端口 **3180**（与 dsh web 的 3080 并存不冲突，可在设置里改）。
 
 ## 安装
@@ -91,7 +91,7 @@ vault/
 ## 开发与质量
 
 ```bash
-npm test          # 语法 + 478 项零 token 回归 + 路由回归（69 项路由断言） + 侧栏认证握手回归（8 项，对真实 dsh）+ 侧栏反代回归（32 项）+ 安装器 e2e（漂移检测）
+npm test          # 语法 + 486 项零 token 回归 + 路由回归（69 项路由断言） + 侧栏认证握手回归（8 项，对真实 dsh）+ 侧栏反代回归（32 项）+ 安装器 e2e（漂移检测）
 npm run qa        # 引擎探针：真实 vault 12 组召回断言 + 可达性分层/A-B 测量（零 token）
 npm run qa:e2e    # 真实会话端到端验收（烧真实 tokens，报告 API 级 usage）
 node scripts/build-obsidian.mjs   # 重建 main.js（改共享文件后必跑）

@@ -107,7 +107,7 @@ node dsh/install.mjs install --profile web
 
 三点注意：
 
-- **必须重启 3080 那个 dsh**（bundle 列表在启动时读）；重启会断开当前页面连接。
+- **通常需要重启 3080 那个 dsh**（bundle 列表在启动时读）。0.2.1 起 HMR 开启时替换包可能免重启，但失败或缺 HMR 时仍会提示重启；重启会断开当前页面连接。
 - **0.7.8 及更早不要用**：它们是 0.1.7 适配之前的形态，bundle 补丁里**没有 preset 声明** ⇒ 装完
   3080 里不会出现笔记助手模式（实测）。**0.8.0（2026-09-27 发布）起已修**；若还在旧版上，可临时用本地目录
   `dsh plugin --profile web add file:<仓库绝对路径>`（会在该 profile 的 `package.json` 留下
@@ -129,7 +129,7 @@ node dsh/install.mjs install --profile web
 dsh plugin --profile notes-assistant update dsh-math-memory
 ```
 
-升级后**重启 dsh** 即可：preset 是 bundle 补丁里的一行声明，随包升级自动生效（离线通道则由安装器/插件引导把新版模块覆盖进 profile 目录——它们是代码不是配置，每次都覆盖）。vault 模板属于「种子」，只在 `install` 时种一次、之后归用户，升级不会覆盖你改过的模板。
+升级后**通常重启 dsh 即可**（0.2.1 起 HMR 开启时替换包可免重启；无法热重载时会提示，重启一定生效）：preset 是 bundle 补丁里的一行声明，随包升级自动生效（离线通道则由安装器/插件引导把新版模块覆盖进 profile 目录——它们是代码不是配置，每次都覆盖）。vault 模板属于「种子」，只在 `install` 时种一次、之后归用户，升级不会覆盖你改过的模板。
 
 ## 3. 冲突解决怎么用
 
@@ -206,7 +206,7 @@ Run with --yes to execute the "自动删" tier.
 
 ## 5. 常见问题
 
-- **装完看不到「数学笔记助手」preset？** bundle 在 dsh 启动时才同步 preset，`dsh plugin add` 后请**重启 dsh**。
+- **装完看不到「数学笔记助手」preset？** bundle 在 dsh 启动时才同步 preset，`dsh plugin add` 后请**重启 dsh**（0.2.1 起热重载可能已生效，重启仍是最稳的做法）。
 - **`status` 显示 owner 是 direct，我想改用 npm？** 见 §3，用 `install --force` 接管。
 - **只想删缓存、保留所有记忆？** `uninstall --yes`（只动「自动删」级别，记忆内容默认保留）。
 - **卸载会删我的笔记吗？** 不会。本系统只管理 `.deepseek/**` 下的记忆文件与模板；你的普通笔记（`.md`）从不被安装/卸载触碰。记忆内容也只在 `--purge-data` + 确认短语时才删。
