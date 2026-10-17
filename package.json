@@ -47,9 +47,6 @@
   "dsh": {
     "bundle": {
       "patch": "./dsh/cordis.patch.yml"
-    },
-    "engines": {
-      "dsh": ">=0.1.7-rc.2"
     }
   },
   "peerDependencies": {
@@ -61,7 +58,8 @@
     }
   },
   "engines": {
-    "node": ">=22.5"
+    "node": ">=22.5",
+    "dsh": ">=0.1.7-rc.2"
   },
   "devDependencies": {
     "acorn": "^8.18.0",

@@ -147,12 +147,13 @@ const proxyAnchors = [
 
 // The host-version REQUIREMENT in the READMEs is prose, and it drifted silently: the READMEs still
 // said "verified against 0.1.5-rc.1" long after the 0.1.7 adaptation (found by the 2026-09-26 doc-drift
-// audit). Anchor it on the package's OWN peer requirement rather than a literal, so the next host bump
-// cannot leave the first-read path lying.
+// audit). Anchor it on the package's OWN declaration rather than a literal, so the next host bump
+// cannot leave the first-read path lying. Top-level `engines.dsh` is the field dsh 0.2.1+ enforces;
+// the peer range is what older hosts read; both must agree (check-version-consistency asserts that).
 const dshRequirement = (() => {
   try {
     const pkg = JSON.parse(read('package.json'));
-    const range = pkg?.peerDependencies?.['@deepseek-ai/dsh'] ?? pkg?.dsh?.engines?.dsh ?? '';
+    const range = pkg?.engines?.dsh ?? pkg?.peerDependencies?.['@deepseek-ai/dsh'] ?? pkg?.dsh?.engines?.dsh ?? '';
     const match = /(\d+\.\d+\.\d+(?:-[\w.]+)?)/.exec(String(range));
     return match === null ? '' : match[1];
   } catch { return ''; }

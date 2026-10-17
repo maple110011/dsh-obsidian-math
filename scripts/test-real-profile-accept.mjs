@@ -124,7 +124,7 @@ function provisionProfile() {
       name: rootPkg.name,
       version: rootPkg.version,
       description: rootPkg.description,
-      dshEngine: rootPkg.peerDependencies?.['@deepseek-ai/dsh'] ?? rootPkg.dsh?.engines?.dsh
+      dshEngine: rootPkg.engines?.dsh ?? rootPkg.peerDependencies?.['@deepseek-ai/dsh']
     }
   });
   const pkgDir = join(profileDir, 'node_modules', 'dsh-math-memory');

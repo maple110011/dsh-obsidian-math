@@ -138,27 +138,30 @@ for (const [rel, re] of [
 }
 
 // ── the DSH we declare ourselves compatible with ───────────────────────────
-// dsh 0.1.7 added a plugin/host compatibility gate, and it reads the plugin
-// manifest's `peerDependencies` for `@deepseek-ai/dsh` / `@deepseek-ai/dsh-*`
-// (semver, prereleases included) — NOT `engines.dsh`, which is only ecosystem
-// convention (measured: `engines` is never consulted by the gate; see
-// docs/dsh-0.1.7-adaptation.md §4.4). Declaring nothing means "unchecked", which
-// is how this repo shipped three dsh generations without the gate ever running.
-//
-// The claim has to be ONE value: the version the adapters were actually verified
-// against. It lives in `dsh.engines.dsh`, and `peerDependencies` must state the
-// same range so the gate sees exactly what the docs promise.
+// The declaration has to be in a field the host actually reads, and WHICH field
+// that is changed in 0.2.1:
+//   · 0.1.7–0.2.0: `evaluatePluginCompatibility` read `peerDependencies` for
+//     `@deepseek-ai/dsh` / `@deepseek-ai/dsh-*` (semver, prereleases included);
+//   · 0.2.1+: the gate reads the TOP-LEVEL `engines.dsh` FIRST and, when it is
+//     declared, ignores `peerDependencies` entirely (`dsh-app-boot/lib/index.js`
+//     `unmetRequirements`: `Object.hasOwn(engines, "dsh")`). The nested
+//     `dsh.engines.dsh` this repo used to require is read by NOBODY (0.2.1
+//     zero-hit) — it only looked like a declaration.
+// So the SAME range must be declared in both places: top-level `engines.dsh` is
+// what current hosts enforce, the optional peer keeps older hosts working.
+// Declaring neither means "unchecked", which is how this repo shipped three dsh
+// generations without the gate ever running.
 const pkg = readJson('package.json');
-const declaredDsh = pkg?.dsh?.engines?.dsh;
+const declaredDsh = pkg?.engines?.dsh;
 const peerDsh = pkg?.peerDependencies?.['@deepseek-ai/dsh'];
 if (typeof declaredDsh !== 'string' || declaredDsh.trim() === '') {
-  fail('package.json: missing dsh.engines.dsh — the version this project was adapted to must be declared');
+  fail('package.json: missing top-level engines.dsh — that is the field dsh 0.2.1\'s compatibility gate reads first');
 } else if (typeof peerDsh !== 'string') {
-  fail('package.json: missing peerDependencies["@deepseek-ai/dsh"] — the dsh compatibility gate reads peerDependencies, not dsh.engines');
+  fail('package.json: missing peerDependencies["@deepseek-ai/dsh"] — dsh 0.1.7–0.2.0 compatibility gates read it');
 } else if (peerDsh !== declaredDsh) {
-  fail(`package.json: dsh.engines.dsh is ${declaredDsh} but peerDependencies["@deepseek-ai/dsh"] is ${peerDsh} — the two must agree`);
+  fail(`package.json: engines.dsh is ${declaredDsh} but peerDependencies["@deepseek-ai/dsh"] is ${peerDsh} — the two must agree`);
 } else {
-  ok(`package.json: declares dsh ${declaredDsh} in both dsh.engines.dsh and peerDependencies`);
+  ok(`package.json: declares dsh ${declaredDsh} in both engines.dsh (0.2.1+ gate) and peerDependencies (older gates)`);
 }
 
 if (failed === 0) {

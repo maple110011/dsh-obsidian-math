@@ -30,10 +30,12 @@
  *    yet another copy of the same inventory (trap 96).
  *
  * The generated `package.json` is deliberately MINIMAL: no `scripts` (pnpm may try to run them, and
- * dsh's build-approval path then demands `allowBuilds`), no `devDependencies`. It keeps
- * `peerDependencies["@deepseek-ai/dsh"]` because that is the ONLY input to dsh's compatibility gate
- * (`evaluatePluginCompatibility`); `peerDependenciesMeta.optional` is added for the same reason as the
- * root manifest — dsh is a global CLI and cannot resolve from inside a profile.
+ * dsh's build-approval path then demands `allowBuilds`), no `devDependencies`. It keeps BOTH
+ * `engines.dsh` and `peerDependencies["@deepseek-ai/dsh"]`: dsh 0.2.1's compatibility gate
+ * (`evaluatePluginCompatibility`) reads the TOP-LEVEL `engines.dsh` first and ignores peers when it
+ * is declared, while 0.1.7–0.2.0 only understood peers — declaring the same range in both keeps the
+ * materialized package accepted on every host generation. `peerDependenciesMeta.optional` is added for
+ * the same reason as the root manifest — dsh is a global CLI and cannot resolve from inside a profile.
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
@@ -112,7 +114,7 @@ export function localBundleManifest(meta) {
     manifest.description = meta.description;
   }
   if (typeof meta.dshEngine === 'string' && meta.dshEngine !== '') {
-    manifest.dsh.engines = { dsh: meta.dshEngine };
+    manifest.engines = { dsh: meta.dshEngine };
     manifest.peerDependencies = { '@deepseek-ai/dsh': meta.dshEngine };
     manifest.peerDependenciesMeta = { '@deepseek-ai/dsh': { optional: true } };
   }

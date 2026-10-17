@@ -1050,7 +1050,7 @@ function tryBundleInstall(options, dshHome, profileRoot) {
         name: rootPkg.name,
         version: rootPkg.version,
         description: rootPkg.description,
-        dshEngine: rootPkg.peerDependencies?.["@deepseek-ai/dsh"] ?? rootPkg.dsh?.engines?.dsh
+        dshEngine: rootPkg.engines?.dsh ?? rootPkg.peerDependencies?.["@deepseek-ai/dsh"]
       }
     });
     log(options, `[bundle] 物化本地包：${result.written.length} 个文件 → ${join(profileRoot, LOCAL_BUNDLE_DIR)}`);

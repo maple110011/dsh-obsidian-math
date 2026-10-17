@@ -122,11 +122,12 @@ function localBundleManifestText(version, description, dshEngine) {
     dsh: { bundle: { patch: './dsh/cordis.patch.yml' } }
   };
   if (typeof description === 'string' && description !== '') manifest.description = description;
-  // Same three fields the shipped `localBundleManifest` adds, and it is load-bearing that they are
-  // `dsh.engines` + OPTIONAL peer deps: `dsh plugin add` runs pnpm, and a required peer that is not in
-  // the registry would turn an offline install into a network lookup.
+  // Same fields the shipped `localBundleManifest` adds. `engines.dsh` is the field dsh 0.2.1's
+  // compatibility gate reads FIRST (peers are then ignored); the optional peer below keeps 0.1.7–0.2.0
+  // hosts working, and `dsh plugin add` runs pnpm, so the peer must stay OPTIONAL (a required peer
+  // missing from the registry would turn an offline install into a network lookup).
   if (typeof dshEngine === 'string' && dshEngine !== '') {
-    manifest.dsh.engines = { dsh: dshEngine };
+    manifest.engines = { dsh: dshEngine };
     manifest.peerDependencies = { '@deepseek-ai/dsh': dshEngine };
     manifest.peerDependenciesMeta = { '@deepseek-ai/dsh': { optional: true } };
   }
