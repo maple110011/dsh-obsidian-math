@@ -1,6 +1,8 @@
 # dsh-obsidian-math 拆分重构方案（t4 · refactor 顾问产出）
 
-> **状态：已退役（历史档案，不再维护）**。本文为拆分重构的规划稿。执行结果：Phase 0（清文档漂移）、Phase 1（解耦命名/路径）、Phase 3（开关与共存）已落地；Phase 2（拆仓库）已由用户决定**保持单仓**、取消。Phase 4（面板适配 dsh web）：**当时按「自挂右侧 DOM 列」的形态未做，后来换形态交付了**——记忆面板现为独立客户端包，走官方 `settings.section` 槽位挂在 dsh web 里（`dsh/client-panel/` + 宿主路由 `/memory-panel/*`，见 [`docs/memory/control-panel.md`](../memory/control-panel.md)）；**自挂 DOM 列那部分至今未做**，等上游出现官方右侧槽位。所有剩余/未做事项以 [docs/handoff.md](../handoff.md) §7 为准。本文仅存档决策依据。
+> 类型：record（历史存档） · 状态：historical（已退役，只读）。
+
+> **状态：已退役（历史档案，不再维护）**。本文为拆分重构的规划稿。执行结果：Phase 0（清文档漂移）、Phase 1（解耦命名/路径）、Phase 3（开关与共存）已落地；Phase 2（拆仓库）已由用户决定**保持单仓**、取消。Phase 4（面板适配 dsh web）：**当时按「自挂右侧 DOM 列」的形态未做，后来换形态交付了**——记忆面板现为独立客户端包，走官方 `settings.section` 槽位挂在 dsh web 里（`dsh/client-panel/` + 宿主路由 `/memory-panel/*`，见 [`docs/memory/control-panel.md`](../memory/control-panel.md)）；**自挂 DOM 列那部分至今未做**，等上游出现官方右侧槽位。所有剩余/未做事项以 [docs/backlog.md](../backlog.md) 为准。本文仅存档决策依据。
 
 > 基于 t1（架构）、t2（文档漂移）、t3（代码质量）三份审查发现；每条结论标注了依赖的具体发现。本文是**可执行方案**，不是愿景。
 

@@ -1,5 +1,7 @@
 # Release 正文存档：0.7.8
 
+> 类型：record（发布说明快照） · 状态：historical（CHANGELOG 副本，只读）。
+
 > **用途**：线上 Release `0.7.8` 的正文由 `release.yml` 在打 tag 时从 `CHANGELOG.md` 抽取，是**一次性快照**。本文件保存**修正后**的同一段落，供复核或重放修复用。
 > **注意**：这是**归档快照**，不是活文档；事实源是 `CHANGELOG.md`。写法规则见 `docs/release.md` §5；两次修正的成因见 `docs/changelog.md` 2026-09-18 的两条记录。
 
