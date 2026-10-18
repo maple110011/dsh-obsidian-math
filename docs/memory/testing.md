@@ -102,7 +102,7 @@ node scripts/qa/e2e.mjs --cases my-cases.json --port 3192   # 自定义用例集
 ### 6.1 零 token 快速检查
 
 ```bash
-npm test     # 语法 + 零 token 回归 + 安装器 e2e + 漂移检测 + 三个守卫 + 文档一致性守卫
+npm test     # 全部门禁（语法 + 零 token 回归 + 安装器 e2e + 漂移检测 + 守卫 + 文档一致性等）；数量由 scripts/run-gates.mjs 打印，勿手写
 npm run qa   # 引擎探针：12 组 ground-truth 召回断言（需真实 vault）
 ```
 
@@ -145,6 +145,10 @@ enabled: true        # 总开关：false = 本工作区完全停用记忆
 dialogueIndex: true  # 是否扫描历史会话生成跨会话问答线索
 reminders: true      # 是否注入 🔔 备忘录提醒候选
 audit: true          # 是否运行每日确定性记忆体检
+autoArchive: true    # 体检是否自动归档低效用卡（2026-09-18 起默认 true；false = 只建议、不自动归档）
+sessionCapture: false    # 是否自动把每场对话保存进 episodes 证据层（默认 false）
+captureSubagents: false  # sessionCapture 开启时是否也保存子代理会话（默认 false，避免前缀重复入库）
+budget: standard     # 导航注入档位（compact / standard / rich，默认 standard；不限制正文）
 ---
 ```
 

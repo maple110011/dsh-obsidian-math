@@ -105,7 +105,7 @@
 
 **它限制什么**：只有**导航层**——即"有哪些主题 / 记录 / 模板 / 事件索引"。**不限制正文**：答案内容由 `note_recall` 现场检索读出，不受此预算约束。所以导航被截断的后果是"模型可能想不起来去查"，不是"答案丢了"。
 
-**实测（2026-09-17，真实库）**：三档实际注入 **7864 / 8250 / 8890** 字符，硬上限 `MAX_TOTAL_MEMORY_CHARS = 18000`。**三档几乎无差别**，因为除 `episodes/index.md`（2647 字符 / 预算 1200，保尾部）外所有导航文件都没超预算。库变大或事件时间线变长后档位才有实际差别。
+**实测（2026-09-17，真实库）**：三档实际注入 **7864 / 8250 / 8890** 字符，硬上限 `MAX_TOTAL_MEMORY_CHARS = 18000`。**三档几乎无差别**，因为除 `episodes/index.md`（2647 字符 / 预算 1200，保尾部）外所有导航文件都没超预算。库变大或事件时间线变长后档位才有实际差别。（以上是**历史实测**，会随库内容漂移；复测用 `scripts/qa/probe-injection-size.mjs`——它 2026-09-26 的复测为 9318 / 10213 / 11252，本文不再钉新数字。）
 
 ## 4. 检索路由（AGENTS.md §5）
 
@@ -125,7 +125,7 @@
 两个**可选**卡片字段，都属内容层（模型维护，见 §5.1 所有权表）：
 
 - **`depends_on: ['[[卡]]', …]`**——**有方向**的"本卡建立在这些卡之上"。与无方向的 `related`（另见）区别不在格式，而在**能不能回答一个具体问题**：某张卡被标 `superseded` 或被标 ❌ 之后，**哪些卡是踩在它上面的、需要重读**。
-  - 体检据此产出「**下游待复查**」段（`sections.downstreamReview` / `structural.downstream`），**两端都点名**并给出变动原因。
+  - 体检据此产出「**下游待复查**」段（清单 `sections.downstreamReview`；计数 `decisions.downstreamCards` / `structural.downstream`），**两端都点名**并给出变动原因。
   - **只报不改**：依据被改写后下游是否仍成立，只有读原文才能判断（与 `usesMismatch` 同一条纪律）。
   - **只报直接下游，不追传递链**（A←B←C 中 A 失效只报 B）：追下去需要置信度传播模型，而对人是噪音；C 会在 B 自己被标记时再被报出。
   - 无方向的 `related` **不参与**级联——把它当依赖会让清单立刻失去可信度（有断言守住）。
@@ -164,7 +164,7 @@
 | `hook.verified` | **受约束** | 只能写 `single-source` | 升级到 `cross-referenced` / `user-confirmed` 必须用户参与 |
 | `hook.uses` / `success_rate` / `last_used` / `harmed` | **插件** | **不可写** | `note_recall` 命中计数 → `cache/retrieval-stats.json` → 每日体检回写 |
 | `hook.gain` | **插件** | **不可写** | **结果裁决**（−1/0/+1），只由显式 ✅/❌ 推出；**不受 `maintainHookStats` 开关影响**（它是结果不是使用统计）。缺席＝0＝「尚无裁决」 |
-| `hook.verified_by` | **插件（仅 ✅ 反馈路径）** | **不可写** | 升级凭据；**唯一写入者**是用户点 ✅（`memory-admin.mjs` 的 feedback 路径） |
+| `hook.verified_by` | **插件** | **不可写** | 升级凭据；插件两处写：✅ 反馈路径写 `user`（`memory-admin.mjs`），每日体检 corroboration 路径写 `corroboration`（`math-memory.mjs`，见 §8.6）；**模型不可写** |
 | `origin`（**顶格**，不在 hook 块内） | **插件（每日体检）** | **不可写** | **来源**：谁写了这张卡（`agent` / `user` / `imported`；缺席＝来源未知）。见 §5.2 |
 | `needs_review` | **插件（❌ 反馈路径）** | **不可写** | ❌ 置 `true`、✅ 清 `false` |
 
@@ -192,7 +192,7 @@
 
 ## 6. 备忘录生命周期与提醒
 
-- 捕获档位（1c）：以 `.deepseek/capture-policy.md` 为准——`idea` 档 ask（默认）先问、auto 直接写、off 不主动捕捉；事实/偏好同理（`fact`/`preference` 档，默认 auto，即三写协议原节奏）；用户在 Obsidian 插件设置页可直接改档（三个下拉框写回文件），面板编辑与文件直改等效；
+- 捕获档位（1c）：以 `.deepseek/capture-policy.md` 为准——`idea` 档 ask（默认）先问、auto 直接写、off 不主动捕捉；事实/偏好同理（`fact`/`preference` 档默认 `ask`，与 §2 的默认值及 `DEFAULT_CAPTURE_POLICY` 一致；只有用户显式改档后才为 `auto`）；用户在 Obsidian 插件设置页可直接改档（三个下拉框写回文件），面板编辑与文件直改等效；
 - 捕获：识别到“一般性数学思路/方法/技巧/观点”时回复末尾给 `💡 可捕捉的想法`，ask_user 征得同意才写；新想法与已有 memo 高度相关则并入、中度相关加 related 双链、独立新建。
 - 提醒候选（插件确定性扫描）：陈旧（inbox > 7 天、polishing > 3 天）**或与当前消息相关（relevance ≥ 0.15）**且今天未提醒，按 0.7×相关性 + 0.3×新鲜度 排序取 top3 注入；模型在相关讨论时给 `🔔 备忘录提醒` 并 ask_user，每天每条最多一次（`last_reminded`）。
 - 状态流转 inbox→polishing→done 更新 index；done 的升华内容写入正式笔记前仍需询问。
@@ -297,7 +297,7 @@
 > **来源与理由**：`cross-referenced`（与别处互证）的含义是「这份 vault 里另有一处说了同一件事」——**这是关于文件的事实，不是用户的口味**，所以要求用户点 ✅ 才给这一级，等于让用户做记账。代价是**结构性**的：每张新卡都从 `single-source` 起步，而**没有任何东西能把它升上去**，于是「单源超过 60 天」清单永远报同一批卡、唯一出路是逐张点 ✅。实测（2026-09-10 复查真实 vault）该字段全为 0，说明这条路没人走。
 
 - **判据（窄，且有否定性断言守住）**：卡片通过 `related` / `depends_on` / `source` 链到**另一份文档**（用户笔记或记忆卡，**排除 `_README.md` / `index.md` 脚手架**——层 README 里写着示例 hook `pattern: subsequence_argument`，否则每一张链到 README 的卡都会被"互证"），而**该文档正文里出现了这张卡的 `hook.pattern` 或某个 `hook.techniques`**（按词边界匹配，≥6 字符）。只共享主题不算。
-- **写入**：`verified: cross-referenced` + 凭据 `verified_by: corroboration`，**同一次编辑写完**，并**读回校验**——否则会造出体检自己那条 `unjustifiedUpgrade` 检查要抓的「等级升高但无凭据」状态。凭据取值只有两个：`user`（用户点 ✅）与 `corroboration`（体检比对成功），模型两个都不能写。
+- **写入**：`verified: cross-referenced` + 凭据 `verified_by: corroboration`，**同一次编辑写完**，并**读回校验**——否则会造出体检自己那条 `unjustifiedUpgrade` 检查要抓的「等级升高但无凭据」状态。凭据取值只有两个：`user`（用户点 ✅）与 `corroboration`（体检比对成功），模型两个都不能写（字段所有权表见 §5.1）。
 - **`user-confirmed` 仍然只有用户能给**，❌ 仍然降一级（`wrong` 路径把凭据改回 `none`）。
 - **升的是「中间那一级」**：`utilityOf` 的验证强度 0.33 → 0.66，因此升过级的卡在低效用归档里更不容易被选中——这是设计意图（有互证的卡不该与孤立卡同价）。
 - **证据进报告、不进卡片**：`sections.corroborated` 列出「哪张卡 ← 依据哪份文档」，但不往卡里写指针——存指针会在改名后腐烂，而凭据字段已经足够让体检判真伪。报告同时进体检清单与人类摘要（**自动改等级必须可见可争议**）。

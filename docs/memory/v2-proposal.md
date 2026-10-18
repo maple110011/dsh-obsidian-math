@@ -134,9 +134,11 @@ Fallback 无任何 hook 卡片时，退化为对全库标题/正文的 token 加
 
 如果将来社区出现公认的个人知识库记忆基准（评测目标是“跨会话找回个人知识”而非解题），再回来评估是否值得接。
 
-## 7. 记忆控制面（部分已实现：阶段 1a / 1b / 1c）
+## 7. 记忆控制面（阶段 1a–1d 已实现；阶段 2 右侧列待上游）
 
-- 面板：分层浏览/搜索/编辑/删除任意记忆，每条显示来源与引用次数（复用 /open 跳转）——规划为 Obsidian 侧 ItemView（阶段 1b，评估见 control-panel.md）；
+> 状态（2026-10-18 复核）：**阶段 1a–1d 已实现**——1a 反馈链接/徽标、1b Obsidian 记忆面板 ItemView、1c 捕获策略分级、1d 呈现层重做；**dsh web 侧面板以 `settings.section` 交付**（`dsh/client-panel/`，装在主 dsh web 3080）。**阶段 2（dsh 客户端右侧列）规划中**，依赖上游官方右侧槽位。逐条规格与实现状态见 `control-panel.md`；下面「规划/未来」措辞是成文时的。
+
+- 面板：分层浏览/搜索/编辑/删除任意记忆，每条显示来源与引用次数（复用 /open 跳转）——**已实现（阶段 1b Obsidian ItemView；1d 呈现层重做两个面板同批）**，评估见 control-panel.md；
 - 溯源：答案底部标注依据文件 + 验证等级徽标；
 - 反馈按钮：这条错了 / 不再适用 / 记住这件事 / 忘记——同时是 Demote/Promote 信号源、Antipattern 触发器、验证等级升级通道。**阶段 1a 已实现**：回复内的反馈链接 `[✅ 这条对] [❌ 这条错]` 经 loopback `/feedback` 端点由 Obsidian 插件确定性改写 verified/success_rate/status（confirm/wrong/stale/forget）；链接带 `t=` CSRF 校验参数，由系统提示注入，详见 control-panel.md；
 - 捕获策略分级：auto / ask / off 按类别（想法、事实、偏好）分别设置；**已实现（阶段 1c）**：`.deepseek/capture-policy.md` + 系统提示注入 + 面板摘要，见 control-panel.md §2.4；

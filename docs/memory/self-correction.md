@@ -10,7 +10,7 @@
 1. 系统的纠错「零件」都在，但**纠错的最后一公里是空的**：`❌` 反馈、`superseded` 标记、验证等级这三样，都没有真正传导到「检索到谁」这一环。
 2. 四个具体缺口（§1）里，**P1（三件套）性价比最高、风险最低**，建议第一轮做；P2–P5 是可选的、对齐 OpenViking 的结构性增强。
 3. 所有改动都遵循既有红线：**插件不调模型**（语义对错仍走「确定性检测 + 模型执行」）、**永不硬删**（遗忘=移动归档）、**fail-closed 不变**。
-4. 争议点只有两处需要用户拍板：`❌` 是否同时降 `verified`（§5），以及自动归档默认开还是关（§5）。
+4. 争议点只有两处需要用户拍板：`❌` 是否同时降 `verified`（§5），以及自动归档默认开还是关（§5）。（两处均已于 2026-09-18 拍板：默认降 `verified`；`autoArchive` 默认 on、写 `false` 回到只建议，见 §5。）
 
 ---
 
@@ -79,15 +79,15 @@
 ### P3 · 遗忘真正发生（低效用卡确定性自动归档）
 
 - **现状**：`archiveCandidates` 已确定性算出（0.5 verified + 0.3 freq + 0.2 recency，排除 user-confirmed），但只「向用户建议处置，不自行删除」；`archiveMemoryFile()`（软移动）已实现。
-- **方案**：新增可配置开关 `autoArchive`（`.deepseek/config.md` 或 `agent.cordis.yml`）——**提案时默认 off，2026-09-18 起默认 on**（用户明确要求把"逐张点归档"这类平凡工作做掉；判据很窄，且是移动不是删除，写 `false` 即回到只建议）。开启后，体检对**同时满足**以下条件的卡确定性移入 `.deepseek/archive/<层>/`（移动而非删除，可逆）：
+- **方案**：新增可配置开关 `autoArchive`（`.deepseek/config.md` 或 `agent.cordis.yml`）——**提案时默认 off；2026-09-18 起默认 on（preset/template 均 `true`），写 `false` 回到只建议**（用户明确要求把"逐张点归档"这类平凡工作做掉；判据很窄，且是移动不是删除）。开启后，体检对**同时满足**以下条件的卡确定性移入 `.deepseek/archive/<层>/`（移动而非删除，可逆）：
   - `status === 'active'` 且 `verified !== 'user-confirmed'`；
   - `uses === 0` 且 `days > 90`（零使用 + 长期陈旧）；
   - 不在 `duplicates` 的「被保留方」（避免归档刚合并的卡）。
 - **评估**：
   - 影响：中——让「遗忘」像 episode 归档（`archiveOldEpisodes`，已有先例）一样自动发生，控制库规模。
-  - 风险：低——默认 off；只动「零使用 + 非确认 + 超陈旧」最安全档；移动非删除、可逆。
+  - 风险：低——提案时默认 off、2026-09-18 起默认 on；只动「零使用 + 非确认 + 超陈旧」最安全档；移动非删除、可逆。
   - 成本：低——复用 `archiveMemoryFile` + 一个开关，回归 +1~2。
-  - 取舍：默认 off 还是 on，见 §5（保守默认 off）。
+  - 取舍：默认 off 还是 on，见 §5（2026-09-18 定为默认 on）。
 
 ### P4 · 合并的确定性一步（`duplicate_of` 标记 + 检索去重）
 
@@ -122,7 +122,7 @@
 
 | OpenViking 机制 | 我们的现状 | 本提案吸收点 |
 |---|---|---|
-| 记忆强度 + 遗忘曲线（衰减到阈值真正遗忘） | 有强度信号（success_rate/uses/recency）+ 归档候选，但只「建议」不执行 | **P3**：确定性自动归档（最安全档，默认 off） |
+| 记忆强度 + 遗忘曲线（衰减到阈值真正遗忘） | 有强度信号（success_rate/uses/recency）+ 归档候选，但只「建议」不执行 | **P3**：确定性自动归档（最安全档；提案时默认 off，2026-09-18 起默认 on） |
 | 巩固/合并（consolidation，相关记忆自动合并抽象） | 重复检测已确定性（Jaccard≥0.7），合并靠模型 | **P4**：确定性 `duplicate_of` 标记 + 检索去重 |
 | 冲突更新（新事实矛盾 → 自动纠正旧记忆） | 有 `superseded` 写法、无触发机制 | **P1a + P2**：superseded 真正进检索 + 待重审清单 |
 | Memory / Knowledge / Skills 同一套强度生命周期 | records 有 prior，strategy 只 BM25 | **P5**：strategy 纳入统一 verified/strength |
@@ -141,17 +141,17 @@
 | P1c | prior 权重 0.05→0.15 | 中高 | 中 | 低 | **P0** |
 | P2 | 待重审清单 | 中 | 低 | 低 | P1 |
 | P4 | duplicate_of 标记 + 检索去重 | 中 | 低 | 低 | P1 |
-| P3 | 自动归档（默认 off） | 中 | 低 | 低 | P1（需拍板默认值） |
+| P3 | 自动归档（提案时默认 off；2026-09-18 起默认 on） | 中 | 低 | 低 | P1（已拍板默认值） |
 | P5 | strategy 统一生命周期 | 中 | 低 | 低 | P2 |
 
 **建议落地顺序**：第一轮 P1（三件套，一次回归一起过）；第二轮 P2 + P4；P3、P5 视用户拍板再动。
 
 ---
 
-## 5. 明确不做 / 争议点（需用户拍板）
+## 5. 明确不做 / 争议点（2026-09-18 已拍板）
 
 1. **`❌` 是否同时降 `verified`**（P1b）：默认「降一级」。若担心误点，可改为「只降 success_rate + 写 last_wrong，verified 由待重审（P2）模型复核后再降」——更保守，但闭环慢一步。
-2. **自动归档默认开/关**（P3）：默认 **off**（与「无删除工具、删除由用户决定」原则最一致）。若接受「最安全档自动归档」，可默认 on。
+2. **自动归档默认开/关**（P3）：**提案时默认 off**（与「无删除工具、删除由用户决定」原则最一致）。**2026-09-18 已拍板默认 on**（preset/template 均 `true`，写 `false` 回到只建议）。
 3. **superseded 排除 vs 降权**（P1a）：默认**排除**。如需「仍能在 top-k 里看到但垫底」，改降权。
 4. **明确不做**：确定性语义校验（需 embedding/LLM，违反插件不调模型红线）；确定性自动合并内容（误合并丢证据）；任何硬删除。
 
@@ -174,7 +174,7 @@
 | P1b wrong 降 verified + 惩罚 | ✅ 已实现 | `memory-admin.mjs` applyFeedback |
 | P1c prior 权重 0.15 | ✅ 已实现 | `note-tools.mjs` 打分公式（`RECALL_*_WEIGHT`） |
 | P2 待重审清单 | ✅ 已实现 | `math-memory.mjs` buildAuditReport（`pendingReview`） |
-| P3 自动归档（off 默认） | ✅ 已实现 | `math-memory.mjs`（`moveCardsToArchive`）+ `config.md`/`agent.cordis.yml` 开关 |
+| P3 自动归档（提案时默认 off；2026-09-18 起默认 on） | ✅ 已实现 | `math-memory.mjs`（`moveCardsToArchive`）+ `config.md`/`agent.cordis.yml` 开关 |
 | P4 duplicate_of 标记 | ✅ 已实现 | `math-memory.mjs` buildAuditReport + note_recall 去重 |
 | P5 strategy 统一生命周期 | ✅ 已实现 | `note-tools.mjs` note_strategy + 体检顶层字段回退/回写/promote |
 
