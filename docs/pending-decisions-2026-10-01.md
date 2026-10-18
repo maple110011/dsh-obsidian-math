@@ -1,5 +1,7 @@
 # 待你决定：项目重构的决策台账（2026-10-01）
 
+> 类型：decision-ledger · 状态：open（P1–P7 待拍板）。
+
 > **状态：待用户决定。** 本文是 [`refactor-blueprint-2026-10-01.md`](refactor-blueprint-2026-10-01.md)（前提置换后的重构蓝图）与 [`plugin-family-assessment-2026-10-01.md`](plugin-family-assessment-2026-10-01.md)（四问评估）里**需要你拍板**的项的**唯一台账**。
 >
 > **为什么单独建一份**：蓝图 §5 的 **R0** 把"把决策收在一处"定为开工前提，而上一份台账 [`pending-decisions-2026-09-26.md`](pending-decisions-2026-09-26.md) 记录的是 **A′ 方案 / 解耦 / 保真度**三件事的 A1–A7、B1–B5、C1–C10，**与本轮的两组决策（复审结论 + 家族协议）不是同一批**。混进去会让两边都读不清。

@@ -1,5 +1,7 @@
 # 评估：能否为记忆系统引入 lemmalog？
 
+> 类型：decision-record · 状态：closed —— 结论：不引入。
+
 > **状态：评估完成（2026-10-01）。结论：不引入（reject），置信度约 0.85。**
 > 本文回答一个问题——[`JordyZomer/lemmalog`](https://github.com/JordyZomer/lemmalog) 能不能接进本插件的记忆系统。
 > 它是**适配评估**，不是拒绝一个项目的好坏：lemmalog 本身是个做得相当认真的引擎。

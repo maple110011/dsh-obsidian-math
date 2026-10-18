@@ -176,11 +176,29 @@ for (const rel of docsFiles) {
   }
 }
 
+// ── 规则 3：日期命名的历史文档必须有身份头 ──────────────────────────────────
+// 2026-10-18 的教训：`docs/*-YYYY-MM-DD.md` 是一次性评估/历史记录，读者最容易
+// 把"成文时的结论"当成"现在"。规则很窄——只要求文件名带完整日期的文档在前 10 行
+// 里写明 `类型：` 与 `状态：`（模板见 docs/README.md），不追溯正文。
+const DATED = /-\d{4}-\d{2}-\d{2}\.md$/;
+let dated = 0;
+for (const rel of files) {
+  if (!rel.startsWith("docs/") || !DATED.test(rel)) continue;
+  dated += 1;
+  const head = readFileSync(join(root, rel), "utf8").replace(/\r\n/g, "\n").split("\n").slice(0, 10).join("\n");
+  if (!/类型：/.test(head)) {
+    fail(`${rel}: 日期命名的历史文档要在标题后写 \`> 类型：…… · 状态：……\` 头（模板见 ${INDEX}）`);
+  }
+  if (!/状态：/.test(head)) {
+    fail(`${rel}: 日期命名的历史文档缺少 \`状态：\`（historical / closed / proposal / partial 等）`);
+  }
+}
+
 if (failed > 0) {
   console.error(`\ndoc-layout: ${failed} 个问题。索引规则与文档类型见 ${INDEX}。`);
   process.exit(1);
 }
 console.log(
   `doc-layout: ok (${files.length} 份 md；${linkCount} 条相对 md 链接全部可达；` +
-    `${docsFiles.length} 份 docs 文档均可从 ${INDEX} ≤2 跳到达)`
+    `${docsFiles.length} 份 docs 文档均可从 ${INDEX} ≤2 跳到达；${dated} 份日期文档有身份头)`
 );

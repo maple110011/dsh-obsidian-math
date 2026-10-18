@@ -1,5 +1,7 @@
 # 面向数学/统计学学习与科研的 dsh 插件家族：考察评估与建设方案
 
+> 类型：assessment（一次性） · 状态：historical —— §1 判断已被 [`refactor-blueprint-2026-10-01.md`](refactor-blueprint-2026-10-01.md) 修正。
+
 > **状态：§0–§8 完成（2026-10-01）。** 已合入 **3 路**只读取证的结论（被舍弃机制台账、dsh 插件形态矩阵、文献→能力映射），其中**三处纠正了作者原先的判断**（`ctx.jobs` 不是调度器；hook 协议不是给 native 插件用的；`lemmalog` 的"本机无 Rust"前提不成立），均以 ⚠️ 标出。
 > **覆盖边界（诚实说明）**：文献侧依据仓库**自己蒸馏过**的 `docs/memory/references.md`（15 条论文/系统）、`literature/notes/*`（10 份综合笔记）与 34 张卡片的 frontmatter/命中检索，**不是**对原文 `.raw/**/full.md` 的逐篇重读——因此"卡层面零命中"是确证的，**"原文层面零提及"未排除**。
 > 4 路取证因超出并发上限（**3**）而失败，其职责**已由作者亲自取证替代**（本机工具链探针、CausalSmith/dsh-web 的 README 与 `docs/plugins.md`），覆盖情况见 §9。

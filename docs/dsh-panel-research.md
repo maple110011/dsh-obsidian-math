@@ -1,5 +1,7 @@
 # dsh 面板机制调研（2026-08）
 
+> 类型：record（一次性调研快照） · 状态：historical。
+
 > 目标：为 dsh-math-memory 的「记忆管理面板」选择 dsh web 里的挂载方式。
 > 结论：**优先用官方 `settings.section` 槽位（noema 路线），不采用 aionui 的自挂 DOM 列。**
 >
