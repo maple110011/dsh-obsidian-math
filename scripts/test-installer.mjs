@@ -932,14 +932,19 @@ rmSync(vault, { recursive: true, force: true });
   const begin = DECLARATION_BEGIN;
   const end = DECLARATION_END;
   const currentBlock = scaffold.slice(scaffold.indexOf(begin), scaffold.indexOf(end) + end.length);
-  const staleBlock = currentBlock.replace(/description: [^\n]+/, 'description: STALE-DESCRIPTION');
+  const staleBlock = currentBlock
+    .replace(/description: [^\n]+/, 'description: STALE-DESCRIPTION')
+    // 2026-10-18: the generated block also carries the persona prefix. A stale block that still
+    // says `{{cwd}}` must be refreshed away — dsh 0.2.1 no longer registers that prompt variable,
+    // so leaving it means every turn fails while this guard would otherwise stay green.
+    .replace("directory is the user's Obsidian vault.", "directory is the user's Obsidian vault: {{cwd}}.");
   writeFileSync(join(refreshProfile, 'cordis.patch.yml'),
     `# a row of the user's own\n- insert:\n    - id: user-thing\n      name: ./user.mjs\n\n${staleBlock}\n`, 'utf8');
   const refreshed = ensurePresetDeclaration(refreshProfile);
   const after = readFileSync(join(refreshProfile, 'cordis.patch.yml'), 'utf8');
   check('declaration: a STALE generated block is refreshed (append-only would keep the old text forever)',
-    refreshed === true && !after.includes('STALE-DESCRIPTION') && after.includes('面向数学类笔记的最小 agent'),
-    refreshed ? 'refreshed' : 'returned false');
+    refreshed === true && !after.includes('STALE-DESCRIPTION') && !after.includes('{{cwd}}') && after.includes('面向数学类笔记的最小 agent'),
+    `${refreshed ? 'refreshed' : 'returned false'}; cwd=${after.includes('{{cwd}}')}`);
   check("declaration: the user's own rows outside the block survive the refresh",
     after.includes('id: user-thing'));
   check('declaration: a second run is a no-op (idempotent)', ensurePresetDeclaration(refreshProfile) === false);
