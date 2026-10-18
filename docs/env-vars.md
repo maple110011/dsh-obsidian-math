@@ -1,7 +1,7 @@
 # 环境变量（单一参考）
 
 > **这份文件是什么**：本仓库读的所有环境变量的**唯一权威清单**。
-> **为什么需要它**：这些变量此前只散落在代码里——11 个 `DSH_*` 分布在 9 个文件、还夹着**三对别名**（新旧名字各读一次）、以及**一个从未被任何代码读取的死开关**（`DSH_MATH_MEMORY_ENABLED`）。维护者要回答"这个变量是干嘛的、新名还是旧名优先、能不能删"只能去 grep。
+> **为什么需要它**：这些变量此前只散落在代码里——初稿口径是 **11 个 `DSH_*` 分布在 9 个文件**，还夹着**三对别名**（新旧名字各读一次）、以及**一个从未被任何代码读取的死开关**（`DSH_MATH_MEMORY_ENABLED`）。维护者要回答"这个变量是干嘛的、新名还是旧名优先、能不能删"只能去 grep。**精确清单以 `node scripts/check-env-vars.mjs --list` 的输出为准**——它打印每个名字与读它的文件（守卫 walk 文件系统提取，不是手抄）；本文件开头的"11 个 / 9 个文件"只是初稿快照，不随代码更新。
 > **怎么保证不腐烂**：`node scripts/check-env-vars.mjs`（进 `npm test`）从**代码**里提取所有 `process.env.*` 读取，与本文件的表格双向核对——**代码里读了但没写下来 → 失败；写下来了却没代码读 → 失败；标成死开关却又被读 → 失败**。所以本文件的数字来自代码，不是回忆。
 
 ## 1. 产品变量（用户会设的）
@@ -18,7 +18,7 @@
 | `DSH_NODE_BIN` | Obsidian 插件（启动 dsh 时） | 启动 dsh 时使用的 node 可执行文件 | 默认走 PATH 里的 `node` |
 | `DSH_MATH_MEMORY_LINK_URL` | 记忆引擎（`preset`，注入系统提示） | 回复里笔记链接与反馈链接的基址（如 `http://127.0.0.1:3180`） | **首选**；缺省回退 `DSH_OBSIDIAN_LINK_URL` |
 | `DSH_OBSIDIAN_LINK_URL` | 记忆引擎（`preset`）+ 回归套件 | 上者的**旧名** | **回退项** |
-| `DSH_MATH_MEMORY_FEEDBACK_TOKEN` | 记忆引擎（`preset`） | 反馈链接的 CSRF token | **首选**；缺省回退 `DSH_OBSIDIAN_FEEDBACK_TOKEN` |
+| `DSH_MATH_MEMORY_FEEDBACK_TOKEN` | 记忆引擎（`preset`）+ 面板（`host`，`dsh/host/math-memory-panel.mjs:75`）+ 路由回归套件（`scripts/test-panel-routes.mjs`） | 反馈链接的 CSRF token；面板的每条 `/memory-panel/*` 请求也校验它 | **首选**；缺省回退 `DSH_OBSIDIAN_FEEDBACK_TOKEN` |
 | `DSH_OBSIDIAN_FEEDBACK_TOKEN` | 记忆引擎（`preset`）+ 面板（`host`）+ 回归套件 | 上者的**旧名**。**两侧都接受这一对（新名优先）**，所以谁在线上都行——2026-09-11 之前面板**只读旧名**，改名只做了一半（见 §4 的历史记录） | **回退项** |
 
 ### 别名与优先级纪律

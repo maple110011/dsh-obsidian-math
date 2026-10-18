@@ -1,6 +1,8 @@
 # 安装 / 卸载 / 冲突解决指引
 
-本文是给**用户**看的使用指引：讲清安装原理、两条安装路径、冲突解决功能怎么用、卸载怎么用。内部设计规格见 [`dsh-native-refactor.md`](dsh-native-refactor.md)。
+**只想安装的用户**看 README 的 A/B/C 三种方式；本文件解释它们底下的三条实现通道（native bundle / 安装器 / `--direct` 离线拷贝），三者产出的配置等价。
+
+本文是给**用户**看的使用指引：讲清安装原理、三条实现通道、冲突解决功能怎么用、卸载怎么用。内部设计规格见 [`dsh-native-refactor.md`](dsh-native-refactor.md)。
 
 ## 0. 一句话原理
 
@@ -21,7 +23,7 @@ dsh plugin --profile web add dsh-math-memory
 
 把我们的 bundle 加进**已存在**的 `web` profile（它自带 in-box 的 dsh-base + dsh-web-app）。bundle 自带的补丁层会往 profile 里插一条宿主行和一条 preset 声明，preset 的模块按**包内路径**解析（包已在 `profile/node_modules` 里），所以什么都**不需要**在启动前先落盘。装完后**重启 dsh**，新建会话即可在预设选择器里看到「数学笔记助手」。
 
-> 这种方式**不会**把它设为默认预设——默认预设由 profile 自己的 `cordis.patch.yml` 里 `agent-preset-registry` 那行的 `default` 决定，只有专门的 `notes-assistant` profile（方式 B / C / Obsidian 插件）才会写它。在 `web` 里请在新建会话时手动选。旧文档说的"同步进 `~/.dsh/.agent-presets/`"自 dsh 0.1.7 起已不成立（那个目录不再被任何代码读取）。
+> 这种方式**不会**把它设为默认预设——默认预设由 profile 自己的 `cordis.patch.yml` 里 `agent-preset-registry` 那行的 `default` 决定，只有专门的 `notes-assistant` profile（方式 B / C / Obsidian 插件）才会写它。在 `web` 里请在新建会话时手动选。旧文档说的"同步进 `~/.dsh/.agent-presets/`"自 dsh 0.1.7 起已不成立（那个目录**不再被写入**，只在找不到 profile 安装清单时作为**兼容回退**被读——见 §3 与 `dsh/host/channel-owner.mjs`）。
 
 **注意**：`@deepseek-ai/dsh-web-app` 是 dsh 的 **in-box bundle**（随 dsh 安装自带），**不能** `dsh plugin add`（会去注册表拉一个版本对不上的副本）。新建专用 profile 请用方式 B（安装程序会写骨架），方式 A 只适合往已有 `web` profile 里加 bundle。方式 A 也**没有** fail-closed 沙箱（沿用 web 的沙箱）。
 
@@ -148,9 +150,10 @@ dsh-math-memory status
 **遇到「归属冲突」报错时：**
 
 ```
-preset .agent-presets/notes-assistant is owned by "direct" (v0.7.0),
-but this installer is "npm" (v0.7.1). Refusing to overwrite.
+[conflict] profile notes-assistant is owned by "direct" (manifest, v0.7.0) — pass --force to take over as "npm"
 ```
+
+（示例：括号里是 `manifest` 或 `legacy`，即归属来自 profile 的安装清单还是退役的 `.agent-presets` 标记；版本是该次安装记录的版本。出现这行时命令以 **exit 1** 结束。）
 
 意思是：之前用 `--direct`（或 Obsidian 内置直写）装的（owner=direct），现在又用 bundle 装（owner=npm）。**这是保护，不是故障**。两个选择：
 
@@ -165,7 +168,7 @@ but this installer is "npm" (v0.7.1). Refusing to overwrite.
 
 **双向保护**：这套拒绝是双向的——`--direct`/Obsidian 直写遇到 owner=npm 会拒绝；bundle 在启动时同步遇到 owner=direct 也会跳过并告警。任何一方都不会静默覆盖另一方的安装。
 
-**全局 patch**：本系统写进 `$DSH_HOME/cordis.patch.yml` 的条目都用 `# dsh-math-memory:begin` / `# dsh-math-memory:end` 包裹，卸载只摘除自己这一块，不碰其它插件。
+**patch 写在哪**：本系统**不写**全局 `$DSH_HOME/cordis.patch.yml`，只写 **profile 自己的** `$DSH_HOME/profiles/<profile>/cordis.patch.yml`（fail-closed 沙箱/审批/preset 声明；给 `web` 装客户端半个时也插进 `web` 自己的那一层）。该文件是 dsh 与用户也会写的**共享层**，所以 `uninstall` 不做"摘除自己这一块"的块级编辑：它只删安装清单里登记、且与安装时摘要一致的**安装器自有文件**，共享文件（`cordis.patch.yml` / `package.json` / `cordis.yml`）无条件保留（实现见 `dsh/install.mjs` 的 `commandUninstall` 与 `POSTURE_SHARED_FILES`）。
 
 ## 4. 卸载怎么用
 
@@ -192,16 +195,19 @@ dsh-math-memory uninstall --purge --purge-data --yes   # 加删记忆内容（�
 2. 记忆内容（不可重建）只有在 `--purge-data` **且**输入确认短语 `DELETE MY MATH MEMORY` 时才删，删除前会提示你先备份。
 3. 执行结束打印三份清单：**已删 / 已保留（列路径）/ 需手动**（如 Obsidian 插件本体，交给 Obsidian 自己禁用/卸载）。
 
-示例输出：
+示例输出（**示例**：实际行随已装通道 / profile / vault 内容而不同；诊断当前状态用 `dsh-math-memory status`）：
 
 ```
 $ dsh-math-memory uninstall
-[dry-run] will remove bundle: dsh-math-memory, @deepseek-ai/dsh-web-app (profile notes-assistant)
-[dry-run] will remove preset copy: ~/.dsh/.agent-presets/notes-assistant (owner=npm)
-[dry-run] will remove cache: <vault>/.deepseek/cache
-[keep]    skeletons (use --purge): .deepseek/**/index.md, _README.md
-[keep]    memory content (use --purge-data): AGENTS.md, .deepseek/memory/records/**, ...
-Run with --yes to execute the "自动删" tier.
+[dry-run] pass --yes to execute (default is a plan only).
+[run] dsh plugin --profile notes-assistant remove dsh-math-memory
+[dry-run] would remove <DSH_HOME>/.agent-presets/notes-assistant
+[dry-run] would remove <vault>/.deepseek/cache
+[keep] vault skeletons (use --purge): .deepseek/**/index.md, _README.md
+[keep] memory content (use --purge-data): AGENTS.md, profile.md, notation.md, cards, inbox, archive, ...
+[keep] profile dir <DSH_HOME>/profiles/notes-assistant (use --purge to remove)
+[memory] KEPT — memory cards/inbox/archive under .deepseek/ were left untouched. Use --purge-data to delete them.
+Obsidian plugin: disable/uninstall it from Obsidian's own settings.
 ```
 
 ## 5. 常见问题

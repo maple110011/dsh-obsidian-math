@@ -1,8 +1,8 @@
 # ARCHITECTURE.md — 仓库结构与系统架构
 
-本文件说明仓库里**每个目录/文件是干什么的**、两个组件如何协作、以及记忆系统与检索系统的边界。文档知识库入口见 [docs/memory/README.md](docs/memory/README.md)。
+本文件说明仓库的**主要目录与入口文件**是干什么的、两个组件如何协作、以及记忆系统与检索系统的边界（不是逐文件的完整清单——`docs/` 下 15+ 份文档按 [`docs/README.md`](docs/README.md) 的索引看）。文档知识库入口见 [docs/memory/README.md](docs/memory/README.md)。
 
-> **项目定位（2026-09-10）**：本仓库已经解决「agent 记不住用户问过什么」（跨会话原文证据 + 类型化原子记录 + 分层索引 + 统一检索 + 反馈纠错）；但**「辅助用户打磨一套数学理解，并建立对理解/技巧的调用体系」远未解决——真正实现它才是 1.0**。因此本文描述的是 0.7.x 的**记忆基础设施 + 控制面**，不是最终形态；缺什么见 [docs/handoff.md](docs/handoff.md) §7。
+> **项目定位（2026-09-10）**：本仓库已经解决「agent 记不住用户问过什么」（跨会话原文证据 + 类型化原子记录 + 分层索引 + 统一检索 + 反馈纠错）；但**「辅助用户打磨一套数学理解，并建立对理解/技巧的调用体系」远未解决——真正实现它才是 1.0**。因此本文描述的是 0.x（当前 0.8.x）的**记忆基础设施 + 控制面**，不是最终形态；缺什么见 [docs/handoff.md](docs/handoff.md) §7。
 
 ## 1. 双组件总览
 
@@ -38,7 +38,7 @@
 | `obsidian/main.template.js` | 插件源码：服务管理、LinkServer（/open + /feedback）、主进程反代（`DshWebProxy`：cookie 兑换 + 侧栏性能注入）、记忆面板、预览编辑、**皮肤中心的显式安装**（`installSkinCenterPackages`：`dsh plugin add` 两个 `@linxin666` 包；退役的 junction 镜像已删，见 `docs/changelog.md` 2026-09-26）、机器级皮肤行的 disable 兜底（`buildSkinFallbackBlock`）、设置页（含捕获策略下拉框与侧栏性能模式）、bootstrap |
 | `dsh/preset/` | **agent preset `notes-assistant`**：`preset.yml`（元信息）、`agent.cordis.yml`（装配：最小工具 + 记忆插件配置）、`math-memory.mjs`（记忆注入引擎 + 体检 + 对话索引 + 记号/捕获策略注入）、`note-tools.mjs`（笔记工具：note_recall（统一检索 + tag-only 枚举）/note_strategy/note_create/note_links + BM25 检索引擎） |
 | `dsh/profile/` | **profile `notes-assistant`**：`package.json`（bundles: dsh-base + dsh-web-app）、`cordis.patch.yml`（fail-closed 沙箱/审批/权限表/默认 preset；**不挂载任何 `@linxin666` UI 插件**，保持独立）、`notes-assistant.patch.yml`（`--direct`/Obsidian 直写通道的 `--patch` overlay；native 模式由 bundle 提供，不用它）、`math-memory-workspace.mjs` |
-| `dsh/templates/` | **vault 模板**：`AGENTS.md`（工作协议，自动加载）、`profile.md`、`notation.md`（记号体系）、`topics-index.md`、`records-{readme,index}.md`、`theorems-*.md`、`templates-*.md`、`episodes-*.md`、`inbox-*.md`、`capture-policy.md` |
+| `dsh/templates/` | **vault 模板**：`vault-AGENTS.md`（工作协议，安装后名为 `AGENTS.md`）、`profile.md`、`notation.md`（记号体系）、`topics-index.md`、`records-{readme,index}.md`、`theorems-*.md`、`templates-*.md`、`episodes-*.md`、`inbox-*.md`、`strategy-*.md`、`working.md`、`config.md`（独立设置）、`capture-policy.md` |
 | `dsh/install.mjs` | npm CLI **编排器**：`install`（原生 `dsh plugin add`）/ `install --direct`（离线扁平拷贝）/ `status` / `uninstall`（分级删除），写 owner marker（仓库里那个**退役目录** `~/.dsh/.agent-presets/<id>/` 自 2026-09-26 起**不再被写入**，只在缺失时作为兼容回退被读；权威锚点是 profile 的 `.install-manifest.json`）。`--direct` 会**把 preset 体文件铺进 profile 目录**（经 `preset-deploy.mjs`，dry-run 也走同一条路径）；`status` 的 preset 判据同样是 **profile 目录** |
 | `dsh/cordis.patch.yml` | **bundle 补丁**（`dsh.bundle.patch` 指向）：往 profile roster `insert` 宿主插件 `dsh-math-memory`，并带**生成的 preset 声明**。声明里的 preset 入口写成**包内路径**（`dsh-math-memory/dsh/preset/math-memory.mjs`）而不是 profile 目录里的相对文件——bundle 行无法在冷启动第一次之前把文件铺好，而包本身一定已在 `node_modules` 里（见 `dsh/preset/preset-deploy.mjs` 与 `scripts/lib/preset-declaration.mjs` 的实测说明） |
 | `dsh/host/` | **bundle 宿主插件 + 记忆管理核心**：`index.mjs`（`/memory-panel` 路由 + workspace 自动注册 + **通道归属守卫**；**不铺 preset 体文件**——bundle 通道的 preset 用包内路径，见 `dsh/cordis.patch.yml`）、`channel-owner.mjs`（**通道归属锚点的家**：`profileDirFromCtx` + `readChannelOwner`，profile 目录的 `.install-manifest.json` 优先、退役的 `.agent-presets/<id>/.owner.json` 仅作回退——删除死目录曾会静默废掉守卫。它原名 `preset-sync.mjs`，那份"目录式 preset 同步"在 0.1.7 之后已无调用方，2026-09-26 连它那两条门禁一起删除）、`hook-frontmatter.mjs` / `engine-shared.mjs`（各自把 `dsh/preset/` 里的**规范文件**以同名 re-export 出来，好让 `./xxx.mjs` 这种相对 specifier 在 package 布局下也能解析——离线扁平布局解析到规范文件本身）、`memory-admin.mjs`（确定性操作 + 面板数据层）、`math-memory-panel.mjs`（`/memory-panel/*` 路由） |
@@ -63,7 +63,7 @@
 | `scripts/lit-import.mjs` | 文献库导入器：BibTeX + PDF + MinerU markdown → agent/人类双面文献库（见 `docs/literature.md`） |
 | `scripts/lib/lit-index.mjs` | 文献索引的**状态与陈旧**逻辑（唯一实现）。`lit-import.mjs` 与门禁 `test-lit-import.mjs` **都 import 它**——抽成模块是为了让测试**进程内**运行：本仓库沙箱禁止捕获子进程管道输出（spawn/exec → EPERM），门禁不能 shell 出去跑导入器。背景：索引「状态」列原先取条目的机器默认值（恒为 unread），而 cards/*.md 跨导入保留 ⇒ 全库卡片其实都已蒸馏、索引却全显示「未读」，且没有门禁会因此失败 |
 | `scripts/test-lit-import.mjs` | 文献索引逻辑门禁（10 断言，**进程内**，进 `npm test`） |
-| `docs/memory/` | **知识库**：README（导航+状态表）、design（当前实现规格）、retrieval-v3（检索提案与状态 + §7 GraphMemix 吸纳决策与 A/B 实测）、testing（QA 方法论）、assessment（评估轮次）、v2-proposal、references（论文笔记）、changelog（记忆系统细账）、control-panel、sidebar-performance（侧栏卡顿原因清单与处置）、handoff（交接） |
+| `docs/memory/` | **知识库**：README（导航+状态表）、design（当前实现规格）、retrieval-v3（检索提案与状态 + §7 GraphMemix 吸纳决策与 A/B 实测）、testing（QA 方法论）、assessment（评估轮次）、v2-proposal、references（论文笔记）、control-panel、sidebar-performance（侧栏卡顿原因清单与处置）。仓库级细账是 [`docs/changelog.md`](docs/changelog.md)，交接是 [`docs/handoff.md`](docs/handoff.md)——两者在 `docs/` 根下，不在本目录 |
 | `docs/literature.md` | **文献库架构规格**：双面分离、文件契约、研读→蒸馏闭环（`scripts/lit-import.mjs` 的实施说明） |
 | `docs/dsh-panel-research.md` | dsh 面板机制调研：noema/aionui 挂载方式，Phase 2 面板路线（官方 `settings.section` 槽位） |
 | `docs/dsh-native-refactor.md` | **评估 + 迁移清单**：dsh 侧交付重构为 dsh-native bundle 模式（capability 走 `dsh plugin`，posture 留安装程序），含完整安装 / 对称卸载 / owner-marker 冲突解决 |

@@ -11,22 +11,28 @@
 | npm 包 `dsh-math-memory` | npm registry | `dsh plugin add` / `dsh/install.mjs` | `package.json` |
 
 两者必须同号：用户可能一边用 npm 装的 preset，一边用 Release 装的插件。
-`scripts/check-version-consistency.mjs` 强制下面 **五个**位置一致：
+`scripts/check-version-consistency.mjs` 强制下面 **九处**位置一致（`AGENTS.md` §3.4 不再手写数字，以门禁逐条打印为准）：
 
 1. `package.json` → `version`
 2. `manifest.json` → `version`（必须是纯 `x.y.z`，Obsidian 社区注册表拒绝预发布号）
 3. `package-lock.json` → `version`（跑一次 `npm install` 刷新）
-4. `versions.json` → 新增一条 `"<版本>": "<minAppVersion>"`
+4. `versions.json` → 当前版本一条 `"<版本>": "<minAppVersion>"`
 5. `CHANGELOG.md` → 最新的非 `[Unreleased]` 标题 `## [<版本>] - YYYY-MM-DD`
+6. `docs/handoff.md` 的 `> 当前版本：x.y.z` 横幅
+7. `docs/memory/design.md` 的 `> 当前版本：x.y.z` 横幅
+8. `README.md` 的 `- Version: **x.y.z**` 行
+9. `README.zh.md` 的 `- 版本：**x.y.z**` 行
 
 带 tag 时（`--tag 0.7.5`）还会额外要求 **tag 字符串 === 版本号**。
+
+> **`versions.json` 的现状与规则**：仓库里只保留 **0.7.5 起**的行——0.7.5 是引入该文件（也是开始有 Release / npm 发布链路）的第一个版本，更早版本从未写过，不必补。规则：**每次发版追加当前版本一行，不要删仍要支持的旧行**；Obsidian 用这张表判断某版本的客户端可升级到哪一版，删旧行等于让那批客户端拿不到更新。守卫只要求**当前版本**在表里（`check-version-consistency.mjs`）。
 
 ## 1. 发版步骤
 
 ```bash
 # ① 版本号（4 个文件）+ versions.json 新条目
 #    package.json / package-lock.json（两处：根与 packages[""]）/ manifest.json
-#    versions.json: {"0.7.6": "1.4.0", ...}   ← 只增行，不删旧行
+#    versions.json: {"0.7.6": "1.4.0", ...}   ← 追加当前版本一行；仍要支持的旧行保留
 
 # ② CHANGELOG.md：把 [Unreleased] 攒的内容改成
 #    ## [0.7.6] - YYYY-MM-DD，并在顶部留一个空的 [Unreleased]
@@ -115,7 +121,7 @@ git push origin 0.7.6  # ← 这一步才会真正产出 Release
 
 结论：**发版 = 推 tag**，不是改版本号。改完版本号不推 tag，等于什么都没发生。
 
-三条可用的分发路径：
+三条可用的分发路径，外加一项分发面约束：
 
 1. **社区商店安装**（推荐，[商店页](https://community.obsidian.md/plugins/dsh-math-assistant)）：Obsidian → 设置 → 第三方插件 → 浏览 → 搜索 **DSH Math Notes Assistant**；更新随插件管理器走。
 2. **手动安装**：下载 Release 的 `main.js` + `manifest.json` + `styles.css` 放进 `<vault>/.obsidian/plugins/dsh-math-assistant/`。

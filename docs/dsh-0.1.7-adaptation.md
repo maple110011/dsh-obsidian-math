@@ -468,7 +468,7 @@ Obsidian 插件的 `data.json` 里，而 dsh 侧看不到、也不参与 profile
    ⇒ **实际排法**：A2 与 A3 代码并行写，但**重建与提交串行**，由 lead 在阶段 3 统一 `build` 一次。
 2. **`check-engine-sync.mjs` 是双份实现的守卫**：A2 必须**两处同时改**，否则要么门禁红、要么静默分叉。
 3. **测试不得并行跑**：门禁里有真实 dsh 探针（会写 `$DSH_HOME/storages/workspace.json`，
-   真实事故见 [docs/handoff.md](docs/handoff.md) 陷阱 91）。**同时跑两条 `npm test` 会互相污染**。
+   真实事故见 [docs/handoff.md](handoff.md) 陷阱 91）。**同时跑两条 `npm test` 会互相污染**。
 4. **本轮基线先记下来**：`node scripts/run-gates.mjs` = **42/43**，唯一失败项 = `agent preset mounts`
    （`session/create` 被拒 + 一条探针残留断言）。阶段 1 之后这个数只能变好，不许"用改断言的方式变绿"。
 
