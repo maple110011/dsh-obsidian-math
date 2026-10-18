@@ -20,13 +20,6 @@
   - **只报告、不做断言**：它的用途是**改检索前的可比基线**（改动前后各跑一次，Avg-R 下降且命中数不降才算改进，同 §2 的门槛口径）。
   - 当前真实 vault 基线（2026-09-17）：**Avg-R 2.45 · 中位数 1 · 最差 10 · 11 例**；7 例排首位、9 例在前 3、1 例未进 top-8（即那条已知的「定理索引命中」）。
 
-### 侧栏交互性能探针（零 token，按需运行，不进 CI）
-
-`scripts/qa/sidebar-perf-probe.mjs`：起真实 dsh +（可选）插件已发布的反代 `DshWebProxy`，用 headless Chromium 的 CDP 以**真实鼠标事件**点侧栏开合，输出帧间隔 / 长动画帧(LoAF) / Task·Layout·RecalcStyle。**不进 `npm test` / `npm run qa`**（需本机 Chrome + 真实 dsh）。
-
-- 用途：皮肤升级、dsh 升级、换机器后复测「面板卡不卡」；`--mutations` 模式用来找「谁在空转」。
-- 这是「Obsidian 面板卡顿」排查留下的尺子：第一轮凭静态资源推断改错了地方，第二轮靠它定位到真因（皮肤客户端脚本 `hooks.mjs`）。用法、判读与未解决项见 `sidebar-performance.md` §9。
-
 ### 真实会话 E2E（消耗模型 tokens）
 
 `scripts/qa/e2e.mjs`：起临时 obsidian web 服务（默认 3191 端口）→ 逐题建 preset 会话 → 轮询 session.history → 断言**工具轨迹**与**回答内容** → 汇总 PASS/FAIL 与 token 估算。

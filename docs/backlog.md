@@ -37,12 +37,13 @@
 | `working.md` 500 上限 | 五字段标签就占约 120 字符，500 装不下进度；提到 800–1000 或精简模板，二选一，先与注入体积一起量 | 低 |
 | CHANGELOG 旧说法核实 | 旧条目称"dsh 前端已内置 loopback 站内跳转"，本机前端产物 grep `127.0.0.1/localhost/loopback` 0 命中；需单独核实后更正 | 低 |
 | 工具套件的分块 SKIP | 套件内部的 SKIP 不反映到 `run-gates` 三态汇总（汇总只区分整套 SKIP） | 低 |
-| 侧栏性能剩余 A/B | 关掉「侧栏加载皮肤动态装饰」复测，分离皮肤脚本与上游布局的贡献；另两项未量原因（3080 同机占用、iframe DOM 规模） | 中 |
-| 运行卡顿三件遗留 | ① 3080 不走我们的代理，皮肤脚本仍在跑（换皮肤/关皮肤/打补丁/上报作者，待用户选）；② dsh 前端自身点击仍有 ~110ms 样式重算，可做最小复现；③ 真机长会话数字未取 | 下次接着做 |
 | 命名空间隔离（`memoryRoot`） | 多套记忆共存时再做，需迁移 | 低（延后） |
 | 修正归档恢复的运行时文案 | `note-tools.mjs` 的 `note_recall` 提示仍说"可在记忆面板恢复"，但面板没有恢复按钮；改文案并重建 `main.js`、跑记忆回归 | 中 |
 | 老 vault 的模板刷新 | 安装器对已存在模板不覆盖（`install.mjs` 的 `copyFile(..., false)`），模板修正只对新装生效；需要"模板版本 + 升级时可选刷新"的设计 | 中 |
 | 文档一致性收尾（可选） | `docs/memory/` 的提案类文档（retrieval-v3 / strategy-layer / self-correction / v2-proposal / benchmark / obelisk-comparison）补 `类型：` 头；两份 `pending-decisions-*` 是否合并成单一决策索引（现在靠状态块区分） | 低 |
+| 修 3080 记忆面板客户端半的层选择 | 审计发现：web profile 的面板客户端行只写在 `notes-assistant.patch.yml`，而 `dsh web` 启动不读 overlay；根因是 A′ 通道对所有 profile 先写 overlay + 客户端安装器按"overlay 是否存在"选层。需一次 `--dump-config` 核实（会写 profile 的 cordis.yml，需用户同意）后改 install-into-profile 的选层规则。 | 中 |
+| 核对 notes 的扁平 preset 声明残留 | 只读证据矛盾：notes profile 层有扁平 preset 块（`~/./` 形态），bundle 又声明同 id；仓库记录该形态让 preset broken。需 `dsh --profile notes-assistant --dump-config` 复核（写 cordis.yml，需用户同意），确认后按 stripPresetDeclaration 清掉。 | 中 |
+| web profile 的 posture 混装（历史遗留） | 本机 web/cordis.patch.yml 顶部是 Obsidian 模式 sandbox/approval 行 + 用户模型/UI 行混装，源自 2026-09-27 `--force` 吃用户层事故；安装器现在只补缺失，但已铺过的不会自动回退。要不要清理属用户决定。 | 低（需用户拍板） |
 
 ## 三、观察（满足触发条件再动）
 

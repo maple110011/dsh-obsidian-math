@@ -18,6 +18,7 @@
 | 知道这是什么、怎么装、用户能看到什么 | [README.md](../README.md) / [installation.md](installation.md) |
 | 改代码、跑测试、提交 | [AGENTS.md](../AGENTS.md)（维护协议，agent 会自动加载） |
 | 看目录职责、两个组件怎么配合 | [ARCHITECTURE.md](../ARCHITECTURE.md) |
+| 为什么主 dsh web（3080）与侧栏 dsh（3180）不一样 | [port-and-isolation.md](port-and-isolation.md)（两个 profile 是安全 / 稳定性边界；2026-10-18 复核见文首） |
 | 改记忆系统 / 检索 | [memory/README.md](memory/README.md) → [memory/design.md](memory/design.md)（当前实现规格） |
 | 改记忆面板、路由、反馈 | [memory/control-panel.md](memory/control-panel.md) |
 | 改环境变量 | [env-vars.md](env-vars.md)（唯一参考，代码与本表双向校验） |
@@ -105,7 +106,6 @@
 | [memory/obelisk-comparison.md](memory/obelisk-comparison.md) | Obelisk 对照与"保存对话"方案（引擎/UI 均已实现） |
 | [memory/v2-proposal.md](memory/v2-proposal.md) | 记忆 v2 方案（控制面 1a–1d 已实现） |
 | [memory/references.md](memory/references.md) | 论文/系统笔记（参考文献库） |
-| [memory/sidebar-performance.md](memory/sidebar-performance.md) | 侧栏卡顿的 11 条候选原因与实测处置 |
 
 ### 归档（历史存档，不再维护）
 
@@ -120,6 +120,7 @@
 | [archive/user-visible-changes-2026-09-26.md](archive/user-visible-changes-2026-09-26.md) | 2026-09-26 那批改动的用户走查（不随版本更新） |
 | [archive/drag-drop-design-2026-09-21.md](archive/drag-drop-design-2026-09-21.md) | 拖拽引用设计（功能已于 2026-10-18 移除） |
 | [archive/drag-to-mention-progress-2026-09-25.md](archive/drag-to-mention-progress-2026-09-25.md) | 拖拽引用进度（功能已移除） |
+| [archive/sidebar-performance-2026-09.md](archive/sidebar-performance-2026-09.md) | 侧栏卡顿排查的原始证据（2026-09；侧栏性能模式/皮肤改写已于 2026-10-18 删除，只作历史证据） |
 | [promotion/README.md](promotion/README.md) | 宣传稿存档说明（稿件本身 gitignored，不入库） |
 
 > 产品内嵌文档不列在这里：`dsh/templates/vault-AGENTS.md` 等是**安装进用户 vault** 的协议与模板（改它们要重建 `main.js` 并跑 `check-*`），入口看 [ARCHITECTURE.md](../ARCHITECTURE.md) 的文件地图。

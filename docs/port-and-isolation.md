@@ -2,6 +2,8 @@
 
 > 类型：investigation（结论已定） · 状态：decision（3180 回退方案未实施）。
 
+> **2026-10-18 复核**：下文行号引用的是 2026-09-11 的 main.template.js，当前已漂移（装配约 :1576-1578、默认端口 :233-234、端口占用失败 :1526-1530）；结论（两进程两 profile、3180 首选但应可回退、共享 home 的剩余干扰）未变。
+
 > **状态**：**结论已定，只记录，未改代码。** 本文回答用户的问题——"就『dsh 其他使用与笔记使用互不干扰』而言，独立 3180 端口有必要吗？独立端口相比其他方案优劣如何？"
 >
 > **结论速览**
@@ -44,7 +46,7 @@ B 的装配（`obsidian/main.template.js:1106-1108`）：`dsh --profile notes-as
 
 | 固定端口买到的 | 谁在用 |
 |---|---|
-| 可记、可书签、可 `curl` 的稳定地址 | `docs/session-scope.md` §2.2 的 curl 示例；`scripts/qa/sidebar-attach-probe.mjs:54` 靠 `127.0.0.1:3180` 找 iframe target |
+| 可记、可书签、可 `curl` 的稳定地址 | `docs/session-scope.md` §2.2 的 curl 示例；`scripts/qa/sidebar-newchat-probe.mjs --entry=http://127.0.0.1:3180/` 可附着到该端口 |
 | "3080 = 我的 dsh，3180 = Obsidian 里那个"的心智模型 | README、设置页文案（`main.template.js:2686`）、多份文档 |
 | 启动前的占用预检（`:1056`）能发现"有个不是我们的服务" | 有诊断价值，但也正是 §4 那个硬失败的来源 |
 
@@ -83,7 +85,7 @@ B 的装配（`obsidian/main.template.js:1106-1108`）：`dsh --profile notes-as
 | **会话列表** | 两侧看到同一批会话；`DSH_SESSIONS_ROOT` **不是**这个开关，列表跟的是 `session-persistence-jsonl` 的 `root` 配置 | `main.template.js:1081-1084` 的注释；[`session-scope.md`](session-scope.md) §2.4 |
 | **归档状态** | `archiveSession()` 写在 `$DSH_HOME/storages/workspace.json`，**所有 profile 共用** ⇒ 在 Obsidian 侧归档会在编程侧一起消失 | [`session-scope.md`](session-scope.md) §2.3（含"收窄会话列表"已被用户**否决**的记录） |
 | **同一会话不能两边同开** | dsh ≥0.1.5 的会话写锁（Windows 命名信号量 / POSIX flock） | `docs/handoff.md` 陷阱 28 尾注、[`dsh-0.1.5-adaptation.md`](dsh-0.1.5-adaptation.md) |
-| **皮肤** | 皮肤本体走全局 `$DSH_HOME/cordis.patch.yml` ⇒ 在主 web 选的皮肤侧栏照样跟随 | `main.template.js:1406,1420` 注释 + 设置页文案（`:2776`） |
+| **皮肤** | **侧栏不追皮肤**（2026-10-18 起明确）：皮肤只在主 web（3080）使用，侧栏按 dsh 原样显示 | 2026-10-18 删除侧栏皮肤中心/性能改写（见 `docs/archive/sidebar-performance-2026-09.md`） |
 | **`$DSH_HOME` 全局状态** | 两个实例同一个 home | `main.template.js:1077` |
 | **记忆文件并发写**（**假设，未验证**） | 两端写 `.deepseek/memory/**` 都是**就地 `writeFileSync`、没有锁**；面板（3080）做归档/体检/改名，笔记侧 agent 随时捕获与蒸馏，指向同一 vault 时理论上可丢更新 | `dsh/host/memory-admin.mjs:1385,1436,1494`、`dsh/preset/math-memory.mjs:692,718,1038,1124`（只有索引缓存用了 staging+`renameSync`，`:2218-2219`）。**先实测再当结论**——按本仓库的教训，不要从"两端都写"直接推出"会丢" |
 

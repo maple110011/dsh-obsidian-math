@@ -17,8 +17,8 @@
 | [`obelisk-comparison.md`](obelisk-comparison.md) | **Obelisk 对照与自动保存对话方案**：对照成熟 agent 记忆系统的差距分析 + 「保存对话」具体方案（整场对话/尾截断/seq 增量） | 引擎已实现（0.7.3）；UI 留下一小步 |
 | [`references.md`](references.md) | **参考文献笔记**：每篇论文/系统的核心结论、可借鉴机制、与我们的映射关系 | 读完新论文/系统后追加 |
 | [`changelog.md`](../changelog.md) | **仓库级变更账本**（2026-09-11 从本目录提升为 `docs/changelog.md`）：每次改动"为什么改、改了什么"的细账，比仓库根 `CHANGELOG.md`（发布摘要）更细 | 每次有行为/契约改动后追加 |
-| [`control-panel.md`](control-panel.md) | **控制面交互规格**：验证徽标、反馈闭环、记忆面板、捕获策略分级、侧栏性能模式和注入方案评估 | 控制面变更时同步 |
-| [`sidebar-performance.md`](sidebar-performance.md) | **侧栏卡顿排查**：11 条候选原因的逐条证据与处置（**主因 = 皮肤客户端脚本 `hooks.mjs` 持续改 DOM**；跨帧 `backdrop-filter` 曾被当成主因，**实测已否掉**——见该文 §0.1；另有 iframe 隔离/挂起、渲染线程同步 IO、搜索防抖、上游 grid 轨道重算），含已排除项、未量到的项与 A/B 复核办法 | 面板性能相关改动或新证据时更新 |
+| [`control-panel.md`](control-panel.md) | **控制面交互规格**：验证徽标、反馈闭环、记忆面板、捕获策略分级、注入方案评估 | 控制面变更时同步 |
+| [`../archive/sidebar-performance-2026-09.md`](../archive/sidebar-performance-2026-09.md) | **侧栏卡顿排查（历史存档 2026-09）**：11 条候选原因的逐条证据与处置（**主因 = 皮肤客户端脚本 `hooks.mjs` 持续改 DOM**；跨帧 `backdrop-filter` 实测已否掉）+ §0.2/§0.3 实测读数。**相关机制已于 2026-10-18 删除**（皮肤只在主 dsh web，侧栏不追皮肤），只作历史证据 | 不再更新 |
 | [`testing.md`](testing.md) | **QA 方法论 + 本地验收手册**：引擎探针/E2E 用法、boot 冒烟、手动 Obsidian 验证、环境变量对照 | 测试流程/验收步骤变化时更新 |
 | [`benchmark.md`](benchmark.md) | **基准测试设计规格**：两套分层（引擎探针 + 端到端）、8 维度、仿真 vault（seed vault）、baseline.json 记录格式 | 引擎探针**已实现并实测**（零 token）；端到端套件需真实 token，结构变化时更新 |
 | [`handoff.md`](../handoff.md) | **交接文档**：现状、坑、决策记录、下一步候选 | 每轮大改收尾时更新 |
@@ -62,7 +62,7 @@
 | 检索 v3 之独立 LLM 重排（A6） | ⬜ 可选（默认关闭；探针不满意时启用） |
 | 策略层（方法层 + 工作记忆 + iterative retrieval） | ✅ 已实现（`strategy-layer.md`：note_strategy + working.md + strategy 模板 + AGENTS.md 路由） |
 | 基准测试（引擎探针 + 端到端 + 仿真 vault） | ✅ 零 token 引擎探针 / 仿真 vault 已实现并实测；真实 token E2E 只完整跑过一次、**7/8**（见 [`benchmark.md`](benchmark.md)） |
-| 质量保障 | ✅ 478 项零 token 回归 + 69 项路由回归 + 32 项反代回归（含侧栏性能注入）+ `scripts/qa/` 工具链（引擎探针零 token + E2E 真实 usage 计量）；**不做 token 型 benchmark**（决策见 v2-proposal §6） |
+| 质量保障 | ✅ 478 项零 token 回归 + 69 项路由回归 + 24 项反代回归 + `scripts/qa/` 工具链（引擎探针零 token + E2E 真实 usage 计量）；**不做 token 型 benchmark**（决策见 v2-proposal §6） |
 | 记忆纠错与确定性自维护（self-correction） | ✅ 已实现（0.7.2，`self-correction.md`）：P1 纠错进检索三件套 + P2 待重审 + P3 自动归档 + P4 合并去重 + P5 strategy 统一生命周期 |
 | 自动保存对话（obelisk-comparison） | ✅ 已实现（0.7.3，`obelisk-comparison.md`）：整场对话确定性写进 episodes + 双面板「自动保存对话」开关与「立即保存对话」按钮（尾截断 + seq 增量 + vault 过滤 + `sessionCapture` 开关） |
 | 宿主适配：dsh 0.1.5 会话格式 V3 | ✅ 已适配（[`../dsh-0.1.5-adaptation.md`](../dsh-0.1.5-adaptation.md)）：解码/蒸馏无需改动；**按会话去重日志**（V3 迁移保留 V2 原件，同一会话会有两份日志）；profile patch / preset / `settings.section` 槽位在 0.1.5 下实测有效 |

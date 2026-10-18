@@ -14,6 +14,8 @@
 ### 其他变更
 
 - 移除把笔记拖进输入框自动插入引用的功能；直接输入笔记名即可。
+- 移除「侧栏性能模式」与「侧栏加载皮肤动态装饰」两个设置；侧栏按 dsh 原样显示，回复里的笔记链接仍不会打开外部浏览器。
+- 移除侧栏的「皮肤中心」相关设置；皮肤只在主 dsh web 里使用。
 
 ## [0.8.2] - 2026-10-16
 
@@ -230,7 +232,7 @@
 
 ### Added
 
-- **卡顿的新答案：「卡」随当前会话的渲染树规模增长**。实测（同轮同一 harness，真实 dsh + 真实皮肤，headless Chromium）：空会话 730 个元素时**每次样式重算 1.2 ms**；注入内容把文档撑到 12 731 个元素后是 **19.9 ms/次（16.6×）**，帧 >50ms 从 0–1 涨到 52，最差帧 50 ms → **533 ms**。对照真实 Obsidian（13 102 元素）是 **55 ms/次**。⇒ 「刚启动不卡、用久了才卡」的直接解释是**会话说得越长、面板里那棵树越大**；关掉其他程序不会让这棵树变小（所以不会马上恢复），有效动作是**切换/重开会话或重启 Obsidian**。内存压力是放大器而非主因（本机 14 GB，实测页文件仅用 0.3 GB）。数字与结论见 [`docs/memory/sidebar-performance.md`](docs/memory/sidebar-performance.md) §0.3，复现命令 `node scripts/qa/sidebar-newchat-probe.mjs --vault=<vault> --bloat=3000`。
+- **卡顿的新答案：「卡」随当前会话的渲染树规模增长**。实测（同轮同一 harness，真实 dsh + 真实皮肤，headless Chromium）：空会话 730 个元素时**每次样式重算 1.2 ms**；注入内容把文档撑到 12 731 个元素后是 **19.9 ms/次（16.6×）**，帧 >50ms 从 0–1 涨到 52，最差帧 50 ms → **533 ms**。对照真实 Obsidian（13 102 元素）是 **55 ms/次**。⇒ 「刚启动不卡、用久了才卡」的直接解释是**会话说得越长、面板里那棵树越大**；关掉其他程序不会让这棵树变小（所以不会马上恢复），有效动作是**切换/重开会话或重启 Obsidian**。内存压力是放大器而非主因（本机 14 GB，实测页文件仅用 0.3 GB）。数字与结论见 [`docs/archive/sidebar-performance-2026-09.md`](docs/archive/sidebar-performance-2026-09.md) §0.3，复现命令 `node scripts/qa/sidebar-newchat-probe.mjs --vault=<vault> --bloat=3000`。
 - **`scripts/qa/sidebar-newchat-probe.mjs`**（按需运行的诊断探针）：经插件反代打开真实 dsh，用**真实鼠标事件**点「新建会话」，把 URL / DOM / 新会话是否真的建出来 / 控制台 / 失败请求 / 非静态响应体**全部**打出来；带 `--bloat=N` 做文档规模对照。它同时是上面那条结论的复现工具。
 - **`scripts/test-agent-preset.mjs`**（第 **35** 个门禁，零 token）：断言 preset 与**已安装** preset 的 persona 字段是当前 schema 的 `prefix:`，并真的向 dsh 发一次 `session/create` 断言 `ok:true`。
 

@@ -8,13 +8,12 @@
 
 ```
 ┌──────────────────────────── Obsidian（用户）────────────────────────────┐
-│  右侧栏 iframe（dsh web）   记忆面板 ItemView    设置页（服务/捕获策略/  │
-│                                                  侧栏性能模式）           │
+│  右侧栏 iframe（dsh web）   记忆面板 ItemView    设置页（服务/捕获策略）│
 └──────────────┬──────────────────────────────────────────────────────────┘
                │ 启动/停止 dsh 服务；/open /feedback loopback；
                │ bootstrap 写入 preset/profile/模板；归档维护
                │ 主进程反代（DshWebProxy）：兑换启动 token 的 cookie、
-               │ 注入侧栏性能样式表（导航响应）
+               │ 注入笔记链接拦截器（导航响应）
 ┌──────────────▼──────────────────────────── dsh 服务（notes-assistant profile）─┐
 │  agent preset `notes-assistant`：最小工具面 + math-memory + note-tools  │
 │  fail-closed 沙箱（workspace-write，approval never）                     │
@@ -35,7 +34,7 @@
 |---|---|
 | `manifest.json` / `main.js` / `styles.css` | Obsidian 社区插件发布物（`main.js` 由构建生成，勿手改） |
 | `locale/` + `icon.svg` | **dsh 插件管理页的卡片素材**（0.1.7 能力）：`dsh-app-boot` 的 `readPluginMeta` 读 `package.json.icon`（相对路径、≤256 KiB、包内真实文件）与 `<pkg>/locale/<lang>.json` 的 `meta.title`/`meta.description`（`en.json` 为基准）。三样都**静默降级**（缺失/不合格就回退到包名与默认图），所以由**真读取器**守卫：`scripts/check-plugin-manifest-meta.mjs`。`package.json` 的 `files` 必须带上这两项（发布集由 `check-release-paths.mjs` 钉住） |
-| `obsidian/main.template.js` | 插件源码：服务管理、LinkServer（/open + /feedback）、主进程反代（`DshWebProxy`：cookie 兑换 + 侧栏性能注入）、记忆面板、预览编辑、**皮肤中心的显式安装**（`installSkinCenterPackages`：`dsh plugin add` 两个 `@linxin666` 包；退役的 junction 镜像已删，见 `docs/changelog.md` 2026-09-26）、机器级皮肤行的 disable 兜底（`buildSkinFallbackBlock`）、设置页（含捕获策略下拉框与侧栏性能模式）、bootstrap |
+| `obsidian/main.template.js` | 插件源码：服务管理、LinkServer（/open + /feedback）、主进程反代（`DshWebProxy`：cookie 兑换 + **笔记链接拦截器**注入）、记忆面板、预览编辑、机器级皮肤行的 disable 兜底（`buildSkinFallbackBlock`）、设置页（含捕获策略下拉框）、bootstrap |
 | `dsh/preset/` | **agent preset `notes-assistant`**：`preset.yml`（元信息）、`agent.cordis.yml`（装配：最小工具 + 记忆插件配置）、`math-memory.mjs`（记忆注入引擎 + 体检 + 对话索引 + 记号/捕获策略注入）、`note-tools.mjs`（笔记工具：note_recall（统一检索 + tag-only 枚举）/note_strategy/note_create/note_links + BM25 检索引擎） |
 | `dsh/profile/` | **profile `notes-assistant`**：`package.json`（bundles: dsh-base + dsh-web-app）、`cordis.patch.yml`（fail-closed 沙箱/审批/权限表/默认 preset；**不挂载任何 `@linxin666` UI 插件**，保持独立）、`notes-assistant.patch.yml`（`--direct`/Obsidian 直写通道的 `--patch` overlay；native 模式由 bundle 提供，不用它）、`math-memory-workspace.mjs` |
 | `dsh/templates/` | **vault 模板**：`vault-AGENTS.md`（工作协议，安装后名为 `AGENTS.md`）、`profile.md`、`notation.md`（记号体系）、`topics-index.md`、`records-{readme,index}.md`、`theorems-*.md`、`templates-*.md`、`episodes-*.md`、`inbox-*.md`、`strategy-*.md`、`working.md`、`config.md`（独立设置）、`capture-policy.md` |
@@ -46,11 +45,11 @@
 | `dsh/client-panel/` | dsh web 记忆面板：`src/index.jsx` + `build-client.mjs`（esbuild） + `install-into-profile.mjs` |
 | `scripts/build-obsidian.mjs` | 把模板 + dsh/ 共享文件嵌入 `main.js`（CRLF 归一化，CI 重建一致性门禁） |
 | `scripts/deploy-local.mjs` | 本机一键部署（gitignore，机器特定路径；备份 + 三路安装 + 验证） |
-| `scripts/qa/` | **QA 工具链**：`engine-probe.mjs`（零 token 召回断言 + 可达性分层/池化 A/B）、`e2e.mjs`（真实会话验收，含 API 级 token 计量）、`sidebar-perf-probe.mjs`（**按需**：CDP 驱动真实 dsh 测侧栏交互卡顿，不进 CI）、`cases.json`、`run.mjs`；方法论见 `docs/memory/testing.md` |
+| `scripts/qa/` | **QA 工具链**：`engine-probe.mjs`（零 token 召回断言 + 可达性分层/池化 A/B）、`e2e.mjs`（真实会话验收，含 API 级 token 计量）、`cases.json`、`run.mjs`；方法论见 `docs/memory/testing.md` |
 | `scripts/test-memory.mjs` | 零 token 回归（478 断言，进 `npm test`） |
 | `scripts/test-panel-routes.mjs` | `/memory-panel` 路由信任边界回归（69 断言：跨源拒绝、root 锚定（含**未配置**时拒绝调用方 root）、token、字段校验、写入型端点；进 `npm test`） |
 | `scripts/test-panel-auth.mjs` | 侧栏握手端到端（8 断言，对**真实 dsh**：内部端口 + token → 反代兑换 → 界面/资源/API/WebSocket 全通；未装 dsh 或环境不允许子进程写自身状态时 SKIP） |
-| `scripts/test-panel-proxy.mjs` | 侧栏反代回归（32 断言：权威 cookie、Host 保真、401 透传、升级转发、接线断言 + 11 项侧栏性能注入/皮肤脚本改写：注入位置与规则内容、非导航不重写、无 `</head>` 与 gzip 透传、补丁锚点变化时原样返回、开关关闭后字节相同） |
+| `scripts/test-panel-proxy.mjs` | 侧栏反代回归（权威 cookie、Host 保真、401 透传、升级转发、接线断言 + **笔记链接拦截器**注入；共 24 条断言） |
 | `scripts/test-panel-present.mjs` | **呈现层**纯净决策回归（从 `main.template.js` 的**源码文本**里提取 `MemoryView` 的四个纯方法 `layerEntries`/`pendingItems`/`cardMeta`/`trendText` 并求值——测的是真源码，不是副本；接缝被改名/挪走会**报错**而不是静默不测） |
 | `scripts/test-installer.mjs` | 安装器 e2e + 漂移检测（含"`--direct` 真的把 preset 体文件铺进 profile 目录"与"卸载把它们删掉"） |
 | `scripts/check-preset-body-lists.mjs` | **preset 体文件清单的守卫**：清单必须等于 preset 入口的相对 import 闭包；`install.mjs` / `main.template.js` / 两个 patch 的其它几份必须覆盖它；两个通道各自的 name 形态（包内 specifier vs `./`）必须正确。它**真的调用** `deployPresetBody`/`presetBodyDeployedIn`，所以"零调用方的坏导出"也会被它抓到 |
@@ -63,7 +62,7 @@
 | `scripts/lit-import.mjs` | 文献库导入器：BibTeX + PDF + MinerU markdown → agent/人类双面文献库（见 `docs/literature.md`） |
 | `scripts/lib/lit-index.mjs` | 文献索引的**状态与陈旧**逻辑（唯一实现）。`lit-import.mjs` 与门禁 `test-lit-import.mjs` **都 import 它**——抽成模块是为了让测试**进程内**运行：本仓库沙箱禁止捕获子进程管道输出（spawn/exec → EPERM），门禁不能 shell 出去跑导入器。背景：索引「状态」列原先取条目的机器默认值（恒为 unread），而 cards/*.md 跨导入保留 ⇒ 全库卡片其实都已蒸馏、索引却全显示「未读」，且没有门禁会因此失败 |
 | `scripts/test-lit-import.mjs` | 文献索引逻辑门禁（10 断言，**进程内**，进 `npm test`） |
-| `docs/memory/` | **知识库**：README（导航+状态表）、design（当前实现规格）、retrieval-v3（检索提案与状态 + §7 GraphMemix 吸纳决策与 A/B 实测）、testing（QA 方法论）、assessment（评估轮次）、v2-proposal、references（论文笔记）、control-panel、sidebar-performance（侧栏卡顿原因清单与处置）。仓库级细账是 [`docs/changelog.md`](docs/changelog.md)，交接是 [`docs/handoff.md`](docs/handoff.md)——两者在 `docs/` 根下，不在本目录 |
+| `docs/memory/` | **知识库**：README（导航+状态表）、design（当前实现规格）、retrieval-v3（检索提案与状态 + §7 GraphMemix 吸纳决策与 A/B 实测）、testing（QA 方法论）、assessment（评估轮次）、v2-proposal、references（论文笔记）、control-panel。仓库级细账是 [`docs/changelog.md`](docs/changelog.md)，交接是 [`docs/handoff.md`](docs/handoff.md)——两者在 `docs/` 根下；已归档的侧栏卡顿排查（历史证据）在 [`docs/archive/sidebar-performance-2026-09.md`](docs/archive/sidebar-performance-2026-09.md) |
 | `docs/literature.md` | **文献库架构规格**：双面分离、文件契约、研读→蒸馏闭环（`scripts/lit-import.mjs` 的实施说明） |
 | `docs/dsh-panel-research.md` | dsh 面板机制调研：noema/aionui 挂载方式，Phase 2 面板路线（官方 `settings.section` 槽位） |
 | `docs/dsh-native-refactor.md` | **评估 + 迁移清单**：dsh 侧交付重构为 dsh-native bundle 模式（capability 走 `dsh plugin`，posture 留安装程序），含完整安装 / 对称卸载 / owner-marker 冲突解决 |
@@ -93,7 +92,7 @@
 ## 4. 常用命令
 
 ```bash
-npm test                        # 语法 + 478 项回归 + 69 项路由回归 + 8 项认证 + 32 项反代回归 + 安装器 e2e（含漂移检测）+ 通道归属锚点回归 + preset 体文件清单/声明/客户端包布局/插件卡片素材。汇总为三态（ok / SKIP / FAIL）并列出被跳过的门禁——SKIP 不等于通过
+npm test                        # 语法 + 478 项回归 + 69 项路由回归 + 8 项认证 + 反代回归（24 项）+ 安装器 e2e（含漂移检测）+ 通道归属锚点回归 + preset 体文件清单/声明/客户端包布局/插件卡片素材。汇总为三态（ok / SKIP / FAIL）并列出被跳过的门禁——SKIP 不等于通过
 npm run qa                      # 引擎探针（零 token，12 组召回断言 + 可达性分层/池化 A/B）
 npm run qa:e2e                  # 引擎探针 + 真实会话端到端（烧真实 tokens，含 API 级计量）
 node scripts/build-obsidian.mjs # 重建 main.js（改 dsh/ 或模板后必跑）

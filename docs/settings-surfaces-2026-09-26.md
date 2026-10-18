@@ -10,9 +10,11 @@
 
 | 面 | 位置 | 管什么（实测条目） |
 |---|---|---|
-| **① Obsidian 插件设置页** | Obsidian → 设置 → 本插件（`DshObsidianSettingTab`） | **连接与进程**：端口 / dsh 安装目录 / `DSH_HOME` / 开机自动起服务 / 关闭时保留服务 / 自动初始化配置与模板 / 显示侧栏按钮 / 皮肤中心三项 / 侧栏性能模式 / 笔记链接打开位置；**以及 4 组记忆开关**：捕获策略（idea/fact/preference/structure）、自动保存对话、注入预算档位、启动时自动归档旧事件 |
+| **① Obsidian 插件设置页** | Obsidian → 设置 → 本插件（`DshObsidianSettingTab`） | **连接与进程**：端口 / dsh 安装目录 / `DSH_HOME` / 开机自动起服务 / 关闭时保留服务 / 自动初始化配置与模板 / 显示侧栏按钮 / 笔记链接打开位置；**以及 4 组记忆开关**：捕获策略（idea/fact/preference/structure）、自动保存对话、注入预算档位、启动时自动归档旧事件 |
 | **② 记忆面板** | **同一个 React 面板**，两个宿主都能看到：Obsidian 侧栏 + dsh 3080（`settings.section` 槽位，`dsh/client-panel/src/index.jsx`） | **记忆的内容与日常操作**：看卡（✅/⚖️/❓ 徽标）/ ❌ 反馈 / 归档 / 保存本轮 / 捕获策略 / 自动保存对话 / 会话捕获状态 |
 | **③ `.deepseek/config.md`（+ `capture-policy.md`）** | vault 里的文件 | **记忆系统的总开关与档位**：`enabled` / `dialogueIndex` / `reminders` / `audit` / `autoArchive` / `sessionCapture` / `captureSubagents` |
+
+> **2026-10-18 删除（侧栏不再追皮肤）**：① 原来还列有「皮肤中心三项」「侧栏性能模式」「侧栏加载皮肤动态装饰」——这些设置项与对应机制已全部删除。皮肤只在主 dsh web（3080），Obsidian 侧栏不追皮肤；插件不再改写侧栏 HTML（唯一保留的是笔记链接拦截器）。
 
 ## 2. 重叠区：实测"一人一份实现"，不是双写者
 

@@ -8,6 +8,31 @@
 - [`changelog-2026-Q3.md`](changelog-2026-Q3.md) —— 2026-08 ～ 2026-09 的历史分段（只读）
 - 本文件 = **2026-10 起**（最新在上；新条目追加在本索引之后）
 
+## 2026-10-18 · 删除侧栏性能模式 / 皮肤 hooks 改写 / opt-in 皮肤中心（**已实现**）
+
+**触发**：用户质疑"侧栏性能与皮肤卡顿"这一整套是否必要，并怀疑主 dsh web（3080）与侧栏（3180）本就互不冲突、皮肤中心适配是自造问题。三路只读审计（`.docaudit/skin-audit.md`、`perf-audit.md`、`profile-consistency.md`）支持该判断：
+
+- **冲突不存在**：skin-center 0.4.x 已不再写 `$DSH_HOME/cordis.patch.yml`（只写 `skin-center-active.json`），v1 的"全局插皮肤行"才是唯一真实冲突源；本机 home 层 0 行、`notes-assistant` profile 0 个 `@linxin666`，侧栏 3180 的 `/api/skin-center/**` 实测 404。
+- **卡顿主因不在皮肤**：仓库自己的附着测量（归档于 `docs/archive/sidebar-performance-2026-09.md` §0.2）结论是"100% 在 dsh 侧"——宿主 Obsidian 0 掉帧、最差 18 ms，iframe 的 `RecalcStyle` 22.76 s / 410 次（55 ms/次）而 JS 仅 2.04 s ⇒ 主因是 dsh 前端文档规模/布局重算，属上游；皮肤 hooks 贡献的 A/B 从未做，而本机侧栏根本没装皮肤。
+- **两 profile 不一致是有意隔离**：`--profile` 单值 ⇒ 两用途必然两进程；侧栏 fail-closed + 最小面是书面决策。推荐的方案是保持两个 profile，把侧栏定位为"聊天工作台"，不追主 web 的 UI（`docs/port-and-isolation.md` 2026-10-18 复核）。
+
+### 改动
+
+- **代码**（`obsidian/main.template.js` 4036→3650 行）：删掉 `sidebarPerformanceMode` / `sidebarSkinScripts` / `enableSkinCenter` 三个设置及设置页 UI、`perfMode`/`perfStylesheet`、`isSkinHooks`/`perfSkinScriptsOff`/`stubSkinHooks`/`isScriptResponse`/`patchSkinHooks`、opt-in 皮肤中心的安装/挂载谓词（`installSkinCenterPackages`/`SKIN_CENTER_INSERT`/`skinCenter*`）；`injectPerfStyle` 改为常开的 `injectSidebarScripts`，**只注入笔记链接拦截器**（不再依赖任何设置；这是功能，不是性能开关）。保留代理核心（cookie/authority/401/升级/面板 token）与 `forwardInjecting` 的 gzip 透传/chunked 修正/2 MB 上限。
+- **boot 安全网保留**：`readGlobalSkinIds`/`buildSkinFallbackBlock`/`SKIN_FALLBACK_*` 及 `ensureObsidianPatch` 调用（老机器 home 层残留 v1 skin 行时按 id 禁用，防止 profile 起不来）；`check-skin-fallback.mjs` 收敛为两条不变量：基础 profile 零硬挂载 + 插件不得建链接（删掉随功能消失的谓词断言）。`dsh/profile/*.patch.yml` 的 opt-in 注释同步为现状。
+- **测试/探针**：`test-panel-proxy.mjs` 32→**24** 断言（删 9 条 skin hooks/perf、改造 1 条"0.8.x 残留设置不能关掉注入"）；删 `sidebar-perf-probe.mjs`/`sidebar-attach-probe.mjs`，`sidebar-newchat-probe.mjs` 去掉 skin 参数；README 两语 proxy 计数 32→24 并重记配对 hash。`main.js` 重建（**872,105 B**，17 embedded sources）。
+- **文档**：`docs/memory/sidebar-performance.md` 归档为 `docs/archive/sidebar-performance-2026-09.md`（内容保留，§0.2/§0.3 实测仍是"主因在 dsh 前端"的证据）；control-panel §2.6 压成"机制已删 + 结论指向 archive"；ARCHITECTURE / testing / settings-surfaces / memory README / traps 52 / handoff §5 / backlog / port-and-isolation 同步；port-and-isolation 修正"皮肤侧栏跟随"的旧说法并加 2026-10-18 行号漂移提示；CHANGELOG `[Unreleased]` 记两条用户可见删除。
+
+### 验证
+
+- `test-panel-proxy` **24/24**；`check-skin-fallback`、`check-bundle-freshness`、`check-readme-pair`、`check-doc-layout`、`check-doc-counts`、`check-version-consistency`、`check-doc-constants`、`check-env-vars` 均绿；模板里 21 个待删符号 0 命中、`node --check` 通过。
+- 全量 `node scripts/run-gates.mjs`：**49/55 通过、1 SKIP、5 FAIL**；5 条 FAIL 与删除前完全相同，均为本会话沙箱环境结果（`test-panel-routes` 写 `D:/notes` 被 EPERM、`doc consistency` 连带、`installer e2e` 子进程管道 EPERM、`link server` CDP 超时、`agent preset mounts` 临时 home junction EPERM）。
+- 未做：真机 Obsidian 人眼验收（侧栏菜单动画/笔记链接点击）、真实 token QA。
+
+### 未做（已入 backlog）
+
+3080 面板客户端半的层选择缺陷（`dsh web` 不读 overlay）、notes 扁平 preset 声明残留（需 `--dump-config` 核实）、web profile posture 混装（需用户拍板）、3180 端口占用回退。
+
 ## 2026-10-18 · 文档清理（第三批）：重写 backlog、给历史文档补身份头（**已实现**）
 
 **触发**：用户指出拆出来的 `backlog.md` 混入了「当时的现场状态」和失去上下文的评估编号——例如「本次改动尚未装到你的 vault」是写作时的部署提醒，`C9` / `C10` 是 `pending-decisions-2026-09-26.md` 里的编号，单独出现在 backlog 里没人看得懂。根因是拆分时按「✅ / 非✅」整行搬运，没有做**可执行性**判断。
