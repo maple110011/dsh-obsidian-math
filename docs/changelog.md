@@ -3,6 +3,21 @@
 > **范围**：**整个仓库**，不只是记忆子系统（本文原名「记忆系统变更日志」、位于 `docs/memory/`，2026-09-11 提升到 `docs/changelog.md`——因为它的内容早已超出记忆子系统，而目录位置在说"这是记忆那摊事"）。
 > **与根 `CHANGELOG.md` 的分工**：根文件是**发布摘要**（每个版本面向用户「改了什么」）；本文是**维护者细账**（为什么这么改、排查过程、实测数字、被否决的方案）。**最新在上。**
 
+## 2026-10-18 · 修：探针清理不再跟随 Windows junction 删掉真实 `node_modules`（**已实现**）
+
+**触发**：验证"移除拖拽引用"时跑全量门禁，`test: agent preset mounts` 结束后真实 profile 的 `node_modules` 被清空（**6 → 0 项**），同一门禁随即报 `GET /memory-panel/state → 404`。查证为陷阱 121：本机 Node 24 对 `symlinkSync(..., 'junction')` 建出的目录联接，`lstatSync().isSymbolicLink()` 返回 **false**（`isDirectory: true`），而 `readdirSync(..., {withFileTypes:true})` 的 dirent 返回 **true**。
+
+### 改动
+
+`scripts/lib/isolated-dsh-home.mjs` 的 `removeIsolatedHome()`：walk 改用 **dirent 判定链接**（链接只摘链接本身），不再在 lstat 判定为"普通目录"后递归进入；注释写明本机实测差异与后果。
+
+### 验证
+
+- **修复前**：跑 `--only 'agent preset mounts'`，真实 `node_modules` **6 项 → 0 项**（门禁本身仍 **26/26**——它先读后删，这正是"门禁绿但环境被破坏"的形状）。
+- **修复后**：同一门禁 **26/26**，前后 `node_modules` 均为 **6 项**，`dsh-math-memory` 仍可解析。
+- 全量 **54** 条门禁：**51/54**（3 条仍是本机环境红：`panel routes` 的 `/config-flag` 写真实 vault 分支、其连带 `doc consistency`、`link server` ⑤ 真浏览器 CDP）；`agent preset mounts` 恢复 **26/26**。
+- 被旧代码清空的依赖用 `pnpm install --offline`（profile 内）恢复两次（现场一次、对照实验后一次）；陷阱 121 与计数 121 已同步 `docs/handoff.md` / `AGENTS.md`。
+
 ## 2026-10-18 · 移除拖拽引用（drop-to-mention）整条链路（**已实现**）
 
 **触发**：用户判断该功能冗余——"我完全可以打笔记名字就好了，笔记检索 tool 会自己找到笔记的"，要求从插件中去掉拖拽引用。

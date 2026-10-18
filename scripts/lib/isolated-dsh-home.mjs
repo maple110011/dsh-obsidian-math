@@ -78,21 +78,31 @@ export function seedIsolatedHome(home, realHome, opts = {}) {
  * 攒了一堆 `dsh-preset-home-*`。所以这里**先摘链接**（`rmdirSync`/`unlinkSync` 只删链接本身，
  * 不动目标），再删目录，并且**先删文件再删目录**（`rmSync` 直接删目录同样会踩链接）。
  * 只用于我们自己 mkdtemp 出来的目录。
+ *
+ * ⚠️ **junction 必须用 `readdirSync(..., {withFileTypes:true})` 的 dirent 判定，不能相信
+ * `lstatSync().isSymbolicLink()`**（2026-10-18 实测）。Node 24 / 本机 Windows 上，对
+ * `symlinkSync(target, link, 'junction')` 建出来的目录联接：
+ *   `lstatSync(link)` → `{ isSymbolicLink: false, isDirectory: true }`，
+ *   而 `readdirSync(parent, {withFileTypes:true})` 的 dirent → `isSymbolicLink: true`。
+ * 旧实现用 lstat 判定"这不是链接"，于是 **walk 递归进 junction 目标**，把探针的临时 home
+ * 清理变成了"删掉真实 profile 的 `node_modules`"—— 一次门禁跑下来真实 profile 的依赖全被清空
+ * （`test: agent preset mounts` 种子的 node_modules 正是指向真实 profile 的 junction）。
+ * 所以这里按 dirent 判定：链接只摘链接本身，绝不进入目标。
  */
 export function removeIsolatedHome(home) {
   if (typeof home !== 'string' || home === '') return false;
   const walk = (dir) => {
     let entries = [];
-    try { entries = readdirSync(dir); } catch { return; }
-    for (const name of entries) {
-      const p = join(dir, name);
-      let st = null;
-      try { st = lstatSync(p); } catch { continue; }
-      if (st.isSymbolicLink()) {
+    try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      const p = join(dir, entry.name);
+      if (entry.isSymbolicLink()) {
         // 只摘链接本身：`rmdirSync` 对目录联接有效，`unlinkSync` 对文件符号链接有效。
         try { rmdirSync(p); } catch { try { unlinkSync(p); } catch { /* ignore */ } }
         continue;
       }
+      let st = null;
+      try { st = lstatSync(p); } catch { continue; }
       if (st.isDirectory()) { walk(p); try { rmdirSync(p); } catch { /* ignore */ } continue; }
       try { unlinkSync(p); } catch { /* ignore */ }
     }

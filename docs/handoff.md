@@ -88,7 +88,7 @@
 
 ## 4. 必须知道的坑（勿重蹈覆辙）
 
-> 陷阱条数：120
+> 陷阱条数：121
 
 **为什么这里要写一个数字**：别的文档（`AGENTS.md` §1/§6）要引用"这个仓库有多少条历史陷阱"。**手写的数字会腐烂**——它曾长期写着「69 条」而实际已到 81，读者无法判断该信哪一份。现在这个数字是**机器可读的单一事实源**：`scripts/check-trap-count.mjs` 从本节的编号里数出真值，比对这一行、以及其它引用它的文档；任一处对不上就红。**加一条陷阱 = 同时改这一行**（改完跑那条守卫即可知道自己漏没漏）。
 
@@ -680,6 +680,12 @@
       cwd ⇒ `cd` 不可能改变 vault；只有"裸 CLI 从 vault 目录启动"才走到 cwd 分支，
       那里"vault = 会话创建目录"才是对的。
     - **纪律**：若以后要支持"换库"，应走显式配置或新会话，不要把瞬态 cwd 当 vault。
+
+121. **★ Windows junction 的 `lstatSync().isSymbolicLink()` 会返回 `false`——清理临时 home 时删掉了真实 profile 的 `node_modules`**（2026-10-18，跑全量门禁时实测踩到）。
+    - **形态**：`scripts/test-agent-preset.mjs` 用 `seedIsolatedHome()` 把临时 `$DSH_HOME/profiles/notes-assistant/node_modules` 建成指向**真实 profile** 的 junction（读真实依赖、写临时 home）。跑一次 `npm test` 后，真实 profile 的 `node_modules` 变成空目录（实测 **6 项 → 0 项**，mtime 正好落在该门禁结束时）；随后同一门禁报 `GET /memory-panel/state → 404`（bundle 与客户端包都解析不到），看起来像"记忆面板坏了"，实际是部署状态被探针清空。
+    - **根因**：`removeIsolatedHome()` 用 `lstatSync(p).isSymbolicLink()` 判断链接。本机 Node 24 上，对 `symlinkSync(target, link, 'junction')` 建出的目录联接：`lstatSync` 返回 `{ isSymbolicLink: false, isDirectory: true }`，而 `readdirSync(parent, {withFileTypes:true})` 的 dirent 返回 `isSymbolicLink: true`（`readlinkSync` 抛 `EINVAL`）。于是 walk **递归进了 junction 目标**，把真实 `node_modules` 的内容逐个 unlink，再删掉联接本身。
+    - **修法**：清理函数改用 **dirent 判定**（`readdirSync(dir, {withFileTypes:true})` + `entry.isSymbolicLink()`）；链接只摘链接本身，绝不进入目标。验证：修复后同一门禁 **26/26**，真实 `node_modules` 前后都是 **6 项**（`dsh-math-memory` 仍可解析）。
+    - **纪律**：**任何递归删除/拷贝都要按 dirent 判定链接**（`deploy-local.mjs` 的 `safeCopyTree` 也用了 lstat，只因目标目录里没有 junction 才没踩到）；"用 lstat 就够了"在 Windows junction 上不成立——要**在本机实测**，不要照文档推断。
 
 ## 5. 用户决策记录（不要推翻）
 
