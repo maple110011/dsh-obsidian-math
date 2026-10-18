@@ -1,6 +1,6 @@
 # 文档索引（先看这里）
 
-> 这是本仓库文档的**唯一入口**。版本 **0.8.2**（最后整理：2026-10-18）。
+> 这是本仓库文档的**唯一入口**。版本 **0.8.3**（最后整理：2026-10-18）。
 > 读者假定：你大致知道这是个「Obsidian 里的数学笔记助手」，但不需要先了解它的全部历史和内部术语。
 > 新增、移动或废弃文档必须同步本页；`scripts/check-doc-layout.mjs` 会检查「每份 docs 文档都能从本页到达」以及「文档间的链接都存在」。
 
@@ -44,12 +44,12 @@
 
 | 文档 | 是什么 | 状态 / 时效 |
 |---|---|---|
-| [AGENTS.md](../AGENTS.md) | 仓库维护协议：改哪里、跑什么、怎么验证、记录纪律 | current as of 0.8.2 |
-| [ARCHITECTURE.md](../ARCHITECTURE.md) | 仓库结构与两个组件的数据流 | current as of 0.8.2 |
+| [AGENTS.md](../AGENTS.md) | 仓库维护协议：改哪里、跑什么、怎么验证、记录纪律 | current as of 0.8.3 |
+| [ARCHITECTURE.md](../ARCHITECTURE.md) | 仓库结构与两个组件的数据流 | current as of 0.8.3 |
 | [handoff.md](handoff.md) | 交接：文件地图（§1–2）、当前状态（§3）、用户决策（§5）、工作流（§6）；陷阱与待办已拆出 | 现状部分以本页为准 |
 | [traps.md](traps.md) | 121 条历史陷阱（编号 1..121 稳定；按编号查，不要通读） | 有计数门禁 |
 | [memory/README.md](memory/README.md) | 记忆知识库导航 + 当前状态表 | 2026-10-18 复核 |
-| [memory/design.md](memory/design.md) | 记忆系统**当前实现规格**（层、预算、检索、写回、字段归属） | current as of 0.8.2 |
+| [memory/design.md](memory/design.md) | 记忆系统**当前实现规格**（层、预算、检索、写回、字段归属） | current as of 0.8.3 |
 | [memory/control-panel.md](memory/control-panel.md) | 面板 / 反馈 / 验证徽标的交互规格 | 阶段 1a–1d 已实现 |
 | [memory/testing.md](memory/testing.md) | QA 方法论与本机验收手册 | 随测试流程更新 |
 | [env-vars.md](env-vars.md) | 环境变量唯一参考（谁读、优先级、死开关） | 有双向门禁 |
@@ -145,7 +145,7 @@
 
 ```markdown
 > 类型：spec | decision | record | guide | index
-> 状态：current as of 0.8.2 (2026-10-18) | proposal | closed | historical
+> 状态：current as of 0.8.3 (2026-10-18) | proposal | closed | historical
 > 权威范围：<这份文档唯一负责说清的事>
 > 被替代：—（或 superseded by <file>）
 > 核对证据：<file:line / 门禁名 / 实跑命令>

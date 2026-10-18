@@ -8,6 +8,14 @@
 - [`changelog-2026-Q3.md`](changelog-2026-Q3.md) —— 2026-08 ～ 2026-09 的历史分段（只读）
 - 本文件 = **2026-10 起**（最新在上；新条目追加在本索引之后）
 
+## 2026-10-18 · 0.8.3 发布：适配 dsh 0.2.1-rc.2、修复侧栏对话、移除侧栏皮肤/性能适配（**已实现**）
+
+**版本**：0.8.2 → **0.8.3**。九处版本声明以 `node scripts/check-version-consistency.mjs --tag 0.8.3` 为准：`package.json` / `package-lock.json`（两处）/ `manifest.json` / `versions.json` / `CHANGELOG.md` / `README.md` / `README.zh.md` / `docs/handoff.md` 与 `docs/memory/design.md` 的 `> 当前版本：` 横幅。
+**用户可见内容**：见 `CHANGELOG.md` 的 `[0.8.3]` 段（适配 dsh 0.2.1-rc.2；移除拖拽引用与侧栏皮肤/性能设置）。修复 `{{cwd}}` 的技术细节见下一条。
+**内部整理**（不进 Release notes）：文档结构清理（索引/traps/backlog/按季 changelog/身份头）、handoff 与 changelog 瘦身、sidebar-performance 归档、README 中英改写；皮肤中心与侧栏性能适配的代码/测试/文档同步删除（proxy 32→24 条断言）。
+**验证**：`test-panel-proxy 24/24`；`test-installer` 覆盖"旧声明块含 `{{cwd}}` 会被刷新"的升级路径；临时 `DSH_HOME` 冷安装两条通道（`--flat` 与 bundle）均 exit 0、0 个 `{{cwd}}`、`--dump-config` exit 0；全量 `run-gates` **52/55（0 SKIP）**，3 条失败是沙箱环境（`test-panel-routes` 写 `D:/notes` 被拒、`doc consistency` 连带、`test-link-server` CDP 超时），与本次改动无关，留给 CI 复核。
+**发布动作**（用户）：提交 → `git tag 0.8.3`（无 `v` 前缀）→ push `main` 与 tag；CI 的 ubuntu/windows 两 job 绿后 `release.yml` 产出 Obsidian 资产，`npm-publish.yml` 发 npm。
+
 ## 2026-10-18 · 修复 dsh 0.2.1 上每轮对话失败：`{{cwd}}` prompt variable 已不存在（**已实现**）
 
 **触发**：用户在 Obsidian 侧栏发消息时报 `unknown prompt variable "{{cwd}}" in section "deployment:persona-prefix"; registered variables: provider, model`，每一轮都失败、完全无法对话。
