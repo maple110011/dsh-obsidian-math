@@ -7,31 +7,36 @@
 
 ## 0. 三十秒速览
 
-- **产物 A — Obsidian 插件**：根目录 `main.js` + `manifest.json` + `styles.css`。`main.js`（约 500 KB；**确切字节数由 build 打印，不必在此维护**——钉一个数字在这里只会随每次重建腐烂）是**生成物**：`obsidian/main.template.js` 加上内嵌的 `dsh/**` 源码与全部模板，经 `node scripts/build-obsidian.mjs` 拼装。
+- **产物 A — Obsidian 插件**：根目录 `main.js` + `manifest.json` + `styles.css`。`main.js`（**确切字节数由 build 打印，不必在此维护**——钉一个数字在这里只会随每次重建腐烂）是**生成物**：`obsidian/main.template.js` 加上内嵌的 `dsh/**` 源码与全部模板，经 `node scripts/build-obsidian.mjs` 拼装。
 - **产物 B — dsh 插件/预设 + npm 包** `dsh-math-memory`：`dsh/preset/`（记忆注入引擎、笔记工具）、`dsh/host/`（记忆维护 + 管理面板后端）、`dsh/profile/`、`dsh/templates/`、`dsh/install.mjs`。
-- **一条数据流**：笔记 → hook/会话日志 → 捕获与蒸馏 → `.deepseek/memory/**` → 检索注入回对话。三层记忆：records/topics（长期）、episodes（事件）、inbox/strategy（暂存与策略）。
+- **一条数据流**：笔记 → hook/会话日志 → 捕获与蒸馏 → `.deepseek/memory/**` → 检索注入回对话。记忆分五层（profile / topics / records / episodes / inbox），另有 theorems / templates / strategy 等辅助结构。
 - **验证入口**：`npm test`（= `scripts/run-gates.mjs`，**跑完全部门禁再汇总**）。**先读 §4**：受限环境里的"红"未必是回归，要分类再动手。
 
 ## 1. 先读哪份文档
 
+**总入口：[`docs/README.md`](docs/README.md)**（文档索引 + 当前状态 + 写文档规范）。第一栏是开工必读；第二栏只在查历史/查决策时按需看，**不要通读**。
+
+### 1.1 当前权威（开工前读）
+
 | 你想知道 | 读 |
 |---|---|
+| 文档总索引、现状、开放决策 | [`docs/README.md`](docs/README.md) |
 | 目录结构、模块职责、数据流 | [`ARCHITECTURE.md`](ARCHITECTURE.md) |
-| 上手/交接：改哪里、跑什么、**121 条历史陷阱** | [`docs/handoff.md`](docs/handoff.md)（§2 入口地图、§4 陷阱、§7 未做清单） |
-| **给 agent 的仓库维护方法（通用）** | [`docs/agent-repo-maintenance.md`](docs/agent-repo-maintenance.md)（**§0.5 = 八荣八耻、§0.6 = 业务项目测试纪律六条，动手前先读**） |
-| 可维护性审查与整改台账 | [`docs/maintainability-review-2026-09-11.md`](docs/maintainability-review-2026-09-11.md)（审计，只读）、[`docs/maintainability-fixes-2026-09-11.md`](docs/maintainability-fixes-2026-09-11.md)（状态 + 证据） |
-| **为什么插件不出现在 dsh「插件管理」/ 能不能让离线通道也包化** | [`docs/bundle-channel-plan-2026-09-26.md`](docs/bundle-channel-plan-2026-09-26.md)（**S1–S5 已落地**，S6 收口中）；三种安装方式的可见性差异见 [`docs/installation.md`](docs/installation.md) |
-| **Obsidian 侧与 dsh 侧耦合有多深、要不要解耦** | [`docs/decoupling-assessment-2026-09-26.md`](docs/decoupling-assessment-2026-09-26.md)（含量化底数、六类耦合、4 个方案、推荐 4 步） |
-| **笔记里自造符号/AI 补全太多，会不会让 AI 越看越乱** | [`docs/note-noise-and-memory-fidelity-2026-09-26.md`](docs/note-noise-and-memory-fidelity-2026-09-26.md)（P1–P7 改进方案 + 证据边界） |
-| **上面三件事里需要用户拍板的项（A1–A7 / B1–B5 / C1–C6）** | [`docs/pending-decisions-2026-09-26.md`](docs/pending-decisions-2026-09-26.md)——**未拍板前不要替用户动代码** |
 | 记忆系统的当前实现规格 | [`docs/memory/design.md`](docs/memory/design.md) |
-| 每条行为/契约**为什么**变成现在这样 | [`docs/changelog.md`](docs/changelog.md) |
-| 面向用户的版本变更 | [`CHANGELOG.md`](CHANGELOG.md)——写法见 [`docs/release.md`](docs/release.md) §5（四类小节、**一条一句话**、不写原因与内部说法） |
 | 面板/路由/信任边界 | [`docs/memory/control-panel.md`](docs/memory/control-panel.md) |
-| **Obsidian 插件设置 / dsh 设置 / 记忆面板 三个面怎么分工**（含"为什么不算双写者"的查证过程） | [`docs/settings-surfaces-2026-09-26.md`](docs/settings-surfaces-2026-09-26.md) |
-| **为什么用独立端口 / 两套用途的隔离边界**（含"端口解决不了什么"） | [`docs/port-and-isolation.md`](docs/port-and-isolation.md) |
-| **环境变量**（唯一参考：谁读、别名优先级、死开关） | [`docs/env-vars.md`](docs/env-vars.md)（代码与本表双向一致由 `check-env-vars.mjs` 保证） |
-| 发布流程与 npm 侧一次性配置 | [`docs/release.md`](docs/release.md) |
+| 环境变量（唯一参考） | [`docs/env-vars.md`](docs/env-vars.md)（代码与本表双向一致由 `check-env-vars.mjs` 保证） |
+| 安装 / 发版 | [`docs/installation.md`](docs/installation.md)、[`docs/release.md`](docs/release.md) |
+| 通用维护方法（只读 §0.5 / §0.6） | [`docs/agent-repo-maintenance.md`](docs/agent-repo-maintenance.md) |
+
+### 1.2 查历史 / 查决策（按需，不要通读）
+
+| 你想知道 | 读 | 怎么查 |
+|---|---|---|
+| 改哪里、跑什么、**121 条历史陷阱** | [`docs/handoff.md`](docs/handoff.md) | §1–§2 建图；§4 按陷阱号查；§7 只挑开放项 |
+| 每条行为/契约**为什么**变成现在这样 | [`docs/changelog.md`](docs/changelog.md) | 按日期/关键词 grep（5,000+ 行，无目录） |
+| 面向用户的版本变更 | [`CHANGELOG.md`](CHANGELOG.md) | 看最新一节；写法见 [`docs/release.md`](docs/release.md) §5 |
+| 决策与待拍板 | [`docs/pending-decisions-2026-10-01.md`](docs/pending-decisions-2026-10-01.md)、[`docs/pending-decisions-2026-09-26.md`](docs/pending-decisions-2026-09-26.md) | **先读头部状态块**；未拍板前不要替用户动代码 |
+| 历史评估、已完成方案、旧适配 | [`docs/README.md`](docs/README.md) 的「记录与历史」区 | 看文档头部的类型/状态 |
 
 ## 2. 文件地图：改哪里
 
@@ -57,7 +62,7 @@
 2. **新增或改名模板必须同步 `dsh/templates-manifest.json`**（`source → vault 目标路径`）。build 有完整性门禁：`dsh/templates/` 里有 `.md` 不在清单中就抛错。安装器与插件引导都**按清单**遍历，所以只需改清单、不要另加硬编码列表。
 3. **存在两份实现，改一处必须改另一处。** `dsh/preset/math-memory.mjs` 与 `dsh/host/memory-admin.mjs` 有 23 个同名顶层符号（捕获、蒸馏、zstd 会话日志、索引解析等）。安装器把 `memory-admin.mjs` 同时装进 profile，面板与插件都消费它。**守卫：`node scripts/check-engine-sync.mjs`**——钉住共享清单、按词法流比对，现为 17 个同步 + 6 条有记录的偏离；只看注释里的 "keep the two in sync" 是不够的。
    - **按名字配对，所以改了名的重复实现是盲区**：`pathIsInside`（preset）/ `pathInside`（host）曾是同一个函数却因名字不同而不被守卫看见，2026-09-11 已统一改名（坑 64）。**新增共享助手时用同一个名字**，否则守卫帮不了你。
-   - **盲区已部分补上（2026-09-26）**：守卫新增**与名字无关的 token-shape 扫描**——把 preset 的每个顶层声明与 host 的每个顶层声明两两比较（**对数随符号数变化：不要在这里写死，跑 `--sweep` 看它打印的实跑值**；这里曾写"实测 3225 对"，2026-10-15 复跑已是 **3803** 对——见 `docs/coupling-assessment-2026-10-15.md` §C5），超过阈值（0.70，落在实测断层里）就必须登记在 `KNOWN_ESCAPES` 里并写明理由，且**条目过期也是失败**（去重之后必须删条目）。`node scripts/check-engine-sync.mjs --sweep` 会打印最高分的跨名对与阈值，便于重新定标。当前 **2 对已被守卫看见**（原 4 对，两对已在 2026-09-26 合并掉）：`decodeZstdSessionLog`/`decodeSessionLog`（`dedup`：合并要把**解压器参数化**）与**结构性**的那一对 `runSessionCapture`/`scanSessionCapture`（host 把 112 行循环拆了出去，所以真实循环体现在由这个扫描比对，而不是那个 10 行包装）。变异验证：改名 host 侧一个函数 ⇒ 新对与过期两条同时红；给白名单那一对灌入噪声使相似度掉到 0.598 ⇒ 过期条红。
+   - **盲区已部分补上（2026-09-26）**：守卫新增**与名字无关的 token-shape 扫描**——把 preset 的每个顶层声明与 host 的每个顶层声明两两比较（**对数随符号数变化：不要在这里写死，跑 `--sweep` 看它打印的实跑值**——这里先后写死过 3225、3803，都被后续复跑推翻；见 `docs/coupling-assessment-2026-10-15.md` §C5），超过阈值（0.70，落在实测断层里）就必须登记在 `KNOWN_ESCAPES` 里并写明理由，且**条目过期也是失败**（去重之后必须删条目）。`node scripts/check-engine-sync.mjs --sweep` 会打印最高分的跨名对与阈值，便于重新定标。当前 **2 对已被守卫看见**（原 4 对，两对已在 2026-09-26 合并掉）：`decodeZstdSessionLog`/`decodeSessionLog`（`dedup`：合并要把**解压器参数化**）与**结构性**的那一对 `runSessionCapture`/`scanSessionCapture`（host 把 112 行循环拆了出去，所以真实循环体现在由这个扫描比对，而不是那个 10 行包装）。变异验证：改名 host 侧一个函数 ⇒ 新对与过期两条同时红；给白名单那一对灌入噪声使相似度掉到 0.598 ⇒ 过期条红。
    - **扫描还覆盖共享模块（2026-09-26）**：合并之后，"把 `dsh/preset/engine-shared.mjs` 里的助手**拷回某一个引擎**"不会产生引擎间配对，于是两两扫描看不见它 ⇒ 现在把共享模块与**两个引擎**都比一遍（任意名字、超阈值即失败，**没有豁免表**：命中就等于"这个助手有两份"）。变异验证 **M14**：把 `contentText` 拷回 host 并改名 ⇒ 红（0.804）。
    - **待做的去重（P2-B）**：**已合并 2 对**（2026-09-26，规范文件 `dsh/preset/engine-shared.mjs` + `dsh/host/engine-shared.mjs` shim：`contentText`/`captureContentText`、`setTopField`/`setTopFieldText`）；**只剩 1 对**：`decodeZstdSessionLog`/`decodeSessionLog`——合并要把**解压器参数化**（host 侧走的是嵌入加载器注入的 `zstdDecompressSync`，见 `KNOWN_DIVERGENT` 为 `readSessionHeader` 记下的同一偏离）。合并时**必须**同步删掉对应的 `KNOWN_ESCAPES` 条目，否则守卫会因"条目过期"报红——这是故意的。合并形态就用那套"规范实现 + 同名 shim"；`setTopField` 那次是**行为变更**（统一到 host 剥空行的版本），并在 `test-memory.mjs` 里补了 7 条断言。
 4. **版本号必须一致，但"几处"由门禁说了算，不要在这里手写清单**：改完跑 `node scripts/check-version-consistency.mjs`——它比对的不止 `package.json`/`package-lock.json`/`manifest.json`/`versions.json`/`CHANGELOG.md`，还包括 `README.md` 与 `README.zh.md` 的版本行、以及 `docs/handoff.md` 与 `docs/memory/design.md` 的 `> 当前版本：x.y.z` 横幅（此处曾写"五处"，实际是**九处**——门禁逐条打印，2026-10-16 按它的输出更正；**即便这句话本身，第一版也把九写成了八**，所以：永远以门禁输出为准，不要在这里写数）。git tag 也须等于该版本。未发布的行为改到 `CHANGELOG.md` 的 `[Unreleased]`，**不要**擅自改版本号——发版是用户的决定。
@@ -65,7 +70,7 @@
 
 ## 4. 验证：什么才算"通过"
 
-**首选**：`npm test`（= `node scripts/run-gates.mjs`）。它**跑完全部门禁再汇总**，逐个报告状态与套件自报计数，失败时打印该门禁输出的末尾。**若它绿，你是真的绿**（本机当前 **54** 条门禁；**这个数字由 `scripts/lib/gates.mjs` 派生、由 `check-doc-counts.mjs` 守住**——它曾手写成「34/34」而在门禁增长到 41 条后仍在原地）。⚠️ 但"绿"要读三态：`ok` / `SKIP` / `FAIL`。**SKIP 只表示那条门禁在本机没比任何东西**（缺 dsh、缺已部署的 profile、沙箱不允许子进程写自身状态），汇总会**单独列出被跳过的门禁名与原因**；它**不是**通过。历史上 `test: deployed profile accepts a session` 曾长期 `0/0 断言 + exit 0`，而"45/45 全绿"把这件事盖住了（坑 69 的同族，2026-09-26 已改为三态汇总，详见坑 98）。见到 `SKIP` 就去读那条门禁自己的输出（`node scripts/run-gates.mjs --only <子串>`），别把汇总当成"每条都真的比过"。
+**首选**：`npm test`（= `node scripts/run-gates.mjs`）。它**跑完全部门禁再汇总**，逐个报告状态与套件自报计数，失败时打印该门禁输出的末尾。**若它绿，你是真的绿**（本机当前 **55** 条门禁；**这个数字由 `scripts/lib/gates.mjs` 派生、由 `check-doc-counts.mjs` 守住**——它曾手写成「34/34」而在门禁增长到 41 条后仍在原地）。⚠️ 但"绿"要读三态：`ok` / `SKIP` / `FAIL`。**SKIP 只表示那条门禁在本机没比任何东西**（缺 dsh、缺已部署的 profile、沙箱不允许子进程写自身状态），汇总会**单独列出被跳过的门禁名与原因**；它**不是**通过。历史上 `test: deployed profile accepts a session` 曾长期 `0/0 断言 + exit 0`，而"45/45 全绿"把这件事盖住了（坑 69 的同族，2026-09-26 已改为三态汇总，详见坑 98）。见到 `SKIP` 就去读那条门禁自己的输出（`node scripts/run-gates.mjs --only <子串>`），别把汇总当成"每条都真的比过"。
 
 ```bash
 node scripts/run-gates.mjs               # 全部门禁（= npm test）
@@ -96,7 +101,9 @@ node scripts/run-gates.mjs --only panel  # 只跑名字含 panel 的
 | 架构/结构变化 | `ARCHITECTURE.md` 与 `docs/memory/design.md` |
 | 陷阱与踩坑 | `docs/handoff.md` §4（带编号、带根因、带复现） |
 
-文档里**有状态**的段落要有明确状态（`已实现` / `提案` / `部分实现`），别让读者自己猜。
+文档里**有状态**的段落要有明确状态（`current` / `proposal` / `partial` / `closed` / `historical`），别让读者自己猜。
+
+**文档身份与入口**：新增或改动文档时，前 5 行写清「类型 / 状态（`current as of x.y.z (日期)` 等）/ 权威范围 / 被谁取代 / 核对证据」；**文档总索引是 [`docs/README.md`](docs/README.md)**，新增、移动、废弃文档必须同步它（`check-doc-layout.mjs` 会检查索引覆盖与链接可达）。一次性评估与已完成方案放 `docs/archive/` 或标 `historical`，不进首读路径。历史不改写：更正用 `（YYYY-MM-DD 复核：……）` 追加。
 
 ## 6. 已知陷阱（不要重新踩）
 

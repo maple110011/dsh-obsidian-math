@@ -106,6 +106,10 @@ export const GATES = [
   // 手写计数不能落在 agent 的首读路径上：陷阱条数曾写「69」而实际 81，门禁总数曾写
   // 「34」而实际已 41。真值分别来自 handoff §4 的编号与 scripts/lib/gates.mjs。
   { name: 'check: doc counts (traps/gates)', args: ['scripts/check-doc-counts.mjs'] },
+  // 文档树的可达性（2026-10-18 文档清理新增）：相对 md 链接必须可达、不能指向 gitignored
+  // 的本地草稿；`docs/README.md` 必须存在并直接链接当前权威入口，且每份 docs 文档都能从它
+  // ≤2 跳到达。审计实测当时：5 条 tracked 断链、60% 的 docs 文档没有任何入口。见 docs/README.md。
+  { name: 'check: doc layout (links/index)', args: ['scripts/check-doc-layout.mjs'] },
   { name: 'check: agent instruction files', args: ['scripts/check-agent-instructions.mjs'] },
   // 随包发出的 *.patch.yml / *.cordis.yml 必须**真的能解析**。2026-09-21 实测：profile 的
   // cordis.patch.yml 第一行与上一条注释拼在了同一行（`…plugin.- id: agent-presets`），
