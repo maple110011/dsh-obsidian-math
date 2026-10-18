@@ -239,20 +239,11 @@ const DEFAULT_SETTINGS = {
   autoArchiveEpisodes: true,
   showRibbon: true,
   keepAliveOnUnload: false,
-  enableSkinCenter: false,
   // 安装 dsh 配置时，是否先尝试把本插件装成一个真正的包（这样它才会出现在 dsh 的「插件」页）。
   //
   // 默认 true：包化是更好的形态；装不成会自动回落到"平铺"（旧形态）并把原因说出来，所以默认开着
   // 不会让谁装不上。关掉它 = 强制平铺，等价于 CLI 的 `--flat`。
   bundleInstall: true,
-  // 侧栏性能模式：由代理把皮肤的高开销特效（毛玻璃 / 无限动画 / 装饰模糊）从
-  // 侧栏这一份 HTML 里去掉，并把皮肤客户端 hooks 模块的两处热循环减速。
-  // 见 DshWebProxy.perfMode 与 docs/memory/sidebar-performance.md。
-  sidebarPerformanceMode: true,
-  // 侧栏是否加载皮肤的**客户端脚本**（hero 场景 / 状态角色 / 信号芯片都由它创建）。
-  // 实测它是侧栏卡顿的最大来源；关掉后装饰消失，但按钮/展开动画不再掉帧。
-  // 默认 true = 保留装饰（用户可选更流畅的那一档）。
-  sidebarSkinScripts: true,
   memoryPanelUrl: 'http://127.0.0.1:3080/',
   // 链接跳转服务（LinkServer）的端口与 CSRF 令牌，**持久化**。
   //
@@ -711,7 +702,7 @@ class LinkServer {
       // 空响应：**不再返回中转页**。以前这里返回一张 "已在 Obsidian 中打开：<路径>"
       // 的 HTML，再靠 `history.back()` 退回 dsh；那张页面就是用户看到的"每次点链接都
       // 打开一个外部网页"（在侧栏 iframe 里闪现、在浏览器里则是真的跳走）。
-      // 侧栏里的点击现在由注入的拦截脚本改成静默请求（见 perfStylesheet 后的脚本），
+      // 侧栏里的点击现在由注入的拦截脚本改成静默请求（见 noteLinkInterceptor），
       // 这条 204 是给"直接在浏览器里点开链接"的兜底：什么都不显示、什么都不跳。
       if (!res.headersSent) {
         res.writeHead(204, { 'cache-control': 'no-store' });
@@ -843,8 +834,9 @@ function detectDshHome(settings, detected) {
 // proxy to own the address the browser (and the cookie name) sees, so dsh itself
 // moves to an OS-assigned internal port.
 //
-// It also owns 侧栏性能模式 (`perfStylesheet` below): the sidebar frame is a
-// separate document, so injected response bytes are the only way to reach it.
+// It also owns the sidebar HTML injection (`noteLinkInterceptor` below): the
+// sidebar frame is a separate document, so injected response bytes are the only
+// way to reach it.
 // Every helper therefore lives ON this class — scripts/test-panel-proxy.mjs
 // extracts the class by brace matching and runs it without module scope.
 class DshWebProxy {
@@ -859,78 +851,19 @@ class DshWebProxy {
   }
 
   /**
-   * 侧栏性能模式：把 dsh 皮肤里**真正让侧栏卡顿的那一半**从这一份渲染里去掉。
+   * Buffering cap for the HTML-injection path: the dsh index is ~29 KB.
    *
-   * Why the proxy has to do it: everything inside the sidebar iframe is a
-   * separate document, so Obsidian CSS cannot reach it and the plugin cannot
-   * touch its DOM (cross-origin). The one place that sees the bytes is this
-   * proxy.
-   *
-   * MEASURED (headless Chromium, this machine, real dsh + real skin, 6 real
-   * toggle clicks via CDP; see docs/memory/sidebar-performance.md §7):
-   *
-   *   configuration                  frames>50ms  worst frame  RecalcStyle
-   *   skin JS on  + skin CSS on           3         84 ms     1172 ms (960 ops)
-   *   skin JS on  + skin CSS REMOVED      4         83 ms     1165 ms (965 ops)
-   *   skin JS BLOCKED                     0         33 ms      743 ms (663 ops)
-   *
-   * i.e. the CSS effects (frosted glass, infinite animations) are NOT what makes
-   * the sidebar stutter — removing all of them changes nothing. The skin's
-   * client-side hook module (`hooks.mjs`) is: it keeps working while the user
-   * does nothing (the status-character loop rewrites the sprite's inline style
-   * ~5x/s, the ResizeObserver on the sidebar pane fires on every frame of the
-   * expand animation and writes body-level CSS variables + flips
-   * `body[data-orca-sidebar-wide]`), and each of those writes costs a style
-   * recalculation over the whole document.
-   *
-   * So the mode does two things: the base stylesheet below (cheap visual wins)
-   * and `patchSkinHooks` — the same hooks module with only those two loops
-   * slowed down, which keeps the skin's look and removes the jank.
-   *
-   * Read live from settings so the toggle needs no service restart.
+   * Injection is bounded so a pathological response can never be buffered
+   * without limit — past this many bytes the response streams through untouched
+   * (see forwardInjecting).
    */
-  get perfMode() {
-    try {
-      return this.plugin?.settings?.sidebarPerformanceMode !== false;
-    } catch {
-      return true;
-    }
-  }
-
-  /** Buffering cap for the injection path: the dsh index is ~29 KB. */
-  get perfHtmlLimit() {
+  get injectHtmlLimit() {
     return 2 * 1024 * 1024;
   }
 
-  get perfStyleId() {
-    return 'dsh-obsidian-sidebar-perf';
-  }
-
-  /**
-   * The stylesheet injected into the dsh index when 侧栏性能模式 is on.
-   *
-   * Rules are mechanism-level rather than skin-specific, and each one keeps the
-   * look (colors, type, spacing) while removing work that has to be redone every
-   * frame. Measured on this machine's active skin (orca-link `patches.css`):
-   * 4 `backdrop-filter`, 14 `blur(`, 7 `infinite` animations.
-   */
-  perfStylesheet() {
-    const functional = ':is([data-orca-link-icon="spinner"], [class*="spinner"], [class*="Spinner"], [class*="loading"], [class*="Loading"], [class*="progress"], [class*="Progress"], [class*="caret"], [class*="Caret"])';
-    return [
-      `<style id="${this.perfStyleId}">`,
-      '/* 1. 毛玻璃：iframe 内的 backdrop-filter 会让合成器把宿主内容一并纳入模糊背景，',
-      '      于是宿主的任何动画（展开侧栏、按钮悬停）都要重算这块模糊。背景色保留。 */',
-      '*, *::before, *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }',
-      '/* 2. 装饰性辉光/脉冲：无限循环 + box-shadow，每帧失效重绘，与宿主动画抢合成器。',
-      '      功能性反馈（spinner / 光标 / 进度）保持动画，否则界面看起来像卡死。 */',
-      '[class*="ulse"], [class*="Glow"], [class*="glow"], [class*="Weave"], [class*="Aurora"], [class*="aurora"], [class*="Halo"], [class*="halo"] { animation: none !important; }',
-      '/* 3. 其余无限动画最多跑一轮：入场动画照旧，不再永远重绘。 */',
-      '*, *::before, *::after { animation-iteration-count: 1 !important; }',
-      `${functional}, ${functional}::before, ${functional}::after { animation-iteration-count: infinite !important; }`,
-      '/* 4. 皮肤装饰层的大面积 filter/blur：只作用于皮肤自己的元素，不碰应用内容。 */',
-      '[class*="orca-"] { filter: none !important; }',
-      '</style>'
-    ].join('\n');
+  /** The injected note-link interceptor's script id (also the "already injected" guard). */
+  get noteLinkScriptId() {
+    return 'dsh-obsidian-note-link';
   }
 
   /**
@@ -996,85 +929,24 @@ class DshWebProxy {
       `,true)}();<\/script>`;
   }
 
-  /** Insert the perf stylesheet as the LAST thing in <head> (wins the cascade). */
-  injectPerfStyle(html) {
-    if (html.includes(this.perfStyleId)) return html;
+  /**
+   * Insert the note-link interceptor as the LAST thing in <head>.
+   *
+   * ALWAYS ON — this is functional, not a performance mode. It used to ship
+   * inside 侧栏性能模式, so with that setting off the sidebar lost the
+   * interceptor and clicking a note link opened the system browser again. That
+   * coupling is exactly why the interceptor now has its own unconditional path.
+   */
+  injectSidebarScripts(html) {
+    if (html.includes(this.noteLinkScriptId)) return html;
     const at = html.lastIndexOf('</head>');
     if (at === -1) return html;
-    return html.slice(0, at) + this.perfStylesheet() + this.noteLinkInterceptor() + html.slice(at);
+    return html.slice(0, at) + this.noteLinkInterceptor() + html.slice(at);
   }
 
   /** A navigation (not a fetch for CSS/JS/JSON): the only HTML we inject into. */
   wantsHtml(req) {
     return String(req.headers?.accept ?? '').includes('text/html');
-  }
-
-  /** The skin's client-side hook module — the one JS file 侧栏性能模式 rewrites. */
-  isSkinHooks(url) {
-    return /^\/api\/skin-center\/[^?]*\/hooks\.mjs(\?|$)/.test(String(url ?? ''));
-  }
-
-  /**
-   * 侧栏停用皮肤动态脚本：serve a no-op hooks module instead of the skin's.
-   *
-   * The measured cause of the sidebar stutter is that module's live work (see
-   * `perfMode`): ~14 subtree MutationObservers, a ~5 Hz inline-style loop, and a
-   * ResizeObserver that reacts to every frame of the sidebar animation. Blocking
-   * it entirely measured best (worst frame 84 → 33 ms, zero frames > 50 ms, zero
-   * long-animation-frames), at the cost of the skin's decorations inside the
-   * panel: the hero scene, the status character and the signal chip are all
-   * created by that module. Colors, type and layout come from the stylesheet and
-   * stay.
-   *
-   * Default OFF: it is a visible loss, so it stays the user's choice.
-   */
-  get perfSkinScriptsOff() {
-    try {
-      return this.plugin?.settings?.sidebarSkinScripts === false;
-    } catch {
-      return false;
-    }
-  }
-
-  /** The module the skin center loads when the scripts are switched off. */
-  stubSkinHooks() {
-    return '// dsh-math-assistant 侧栏性能模式：停用皮肤动态脚本（装饰由 hooks.mjs 创建）\n'
-      + 'export default function defineSkinHooks() { return { apply() {} } }\n';
-  }
-
-  /** Script responses we are willing to rewrite (the hooks module is a module). */
-  isScriptResponse(headers) {
-    return /javascript|ecmascript/i.test(String(headers['content-type'] ?? ''));
-  }
-
-  /**
-   * Slow the two skin loops that cost style recalculations while the user does
-   * nothing. Anchors are matched loosely (whitespace-tolerant) and BOTH must be
-   * found: on a skin update that changes them, the original module is served
-   * unchanged and a line is logged — a stale patch must never break the skin.
-   *
-   * 1. `syncSidebarWidth`'s ResizeObserver fires on every frame of the sidebar
-   *    animation and each pass reads layout and writes body-level CSS variables /
-   *    flips `body[data-orca-sidebar-wide]` → document-wide style invalidation
-   *    per frame. Debounced to the trailing edge (180 ms): the art stage still
-   *    ends up aligned, the per-frame storm is gone.
-   * 2. The status-character loop rewrites the sprite's inline style ~5×/s
-   *    forever. Floored at 1000 ms (≈1×/s): the character still animates.
-   */
-  patchSkinHooks(text) {
-    const applied = [];
-    let out = String(text ?? '');
-    const resizeAnchor = /new ResizeObserver\(\(\)\s*=>\s*\{\s*if \(observedSidebar\) syncObservedSidebar\(observedSidebar\)\s*\}\)/;
-    if (resizeAnchor.test(out)) {
-      out = out.replace(resizeAnchor, 'new ResizeObserver(() => { if (observedSidebar) { clearTimeout(window.__dshSidebarSyncRo); window.__dshSidebarSyncRo = setTimeout(() => syncObservedSidebar(observedSidebar), 180) } })');
-      applied.push('sidebar-width-debounce');
-    }
-    const spriteAnchor = /timeout = setTimeout\(tick, statusFrameDuration\(status, sequenceIndex\)\)/;
-    if (spriteAnchor.test(out)) {
-      out = out.replace(spriteAnchor, 'timeout = setTimeout(tick, Math.max(1000, statusFrameDuration(status, sequenceIndex)))');
-      applied.push('character-loop-1s');
-    }
-    return { text: out, applied };
   }
 
   /** The template's file log, when this class runs outside it (tests). */
@@ -1179,8 +1051,8 @@ class DshWebProxy {
     if (panelToken !== '' && isMemoryPanelPath(req.url)) headers['x-dsh-token'] = panelToken;
     // Rewriting a body is only possible while the response is not compressed
     // (measured: dsh answers gzip whenever the client advertises it). Loopback
-    // bandwidth is free; only the two rewritten responses are affected.
-    if (this.perfMode && (this.wantsHtml(req) || this.isSkinHooks(req.url))) delete headers['accept-encoding'];
+    // bandwidth is free; only the injected HTML navigation is affected.
+    if (this.wantsHtml(req)) delete headers['accept-encoding'];
     return { host: '127.0.0.1', port: this.upstreamPort, method: req.method, path: req.url, headers };
   }
 
@@ -1229,30 +1101,14 @@ class DshWebProxy {
       // The cookie is ours to manage; framing headers would fight the sidebar.
       for (const name of ['set-cookie', 'x-frame-options', 'content-security-policy']) delete headers[name];
       const plain = headers['content-encoding'] === undefined;
-      const injectable = this.perfMode && plain
+      // The HTML document is the ONLY response we rewrite, and it is rewritten
+      // unconditionally: the note-link interceptor is functional (it keeps link
+      // clicks inside the sidebar), not a performance switch.
+      const injectable = plain
         && up.statusCode === 200
         && String(headers['content-type'] ?? '').startsWith('text/html');
       if (injectable) {
         this.forwardInjecting(up, res, headers);
-        return;
-      }
-      // The skin's hook module is the measured cause of the sidebar stutter
-      // (§7 of docs/memory/sidebar-performance.md): rewrite its two hot loops.
-      const patchable = this.perfMode && plain
-        && up.statusCode === 200
-        && this.isSkinHooks(req.url)
-        && this.isScriptResponse(headers);
-      if (patchable) {
-        this.forwardInjecting(up, res, headers, (source) => {
-          if (this.perfSkinScriptsOff) {
-            this.log('[perf] 侧栏已停用皮肤动态脚本（hooks.mjs 以空实现返回）');
-            return this.stubSkinHooks();
-          }
-          const patched = this.patchSkinHooks(source);
-          if (patched.applied.length === 0) this.log('[perf] 皮肤 hooks 模块的锚点已变化，本次按原样返回（未打补丁）');
-          else this.log('[perf] 皮肤 hooks 已打补丁：' + patched.applied.join(', '));
-          return patched.text;
-        });
         return;
       }
       res.writeHead(up.statusCode ?? 502, headers);
@@ -1266,22 +1122,22 @@ class DshWebProxy {
   }
 
   /**
-   * Buffer one HTML document, inject the perf stylesheet, send it.
+   * Buffer one HTML document, inject the note-link interceptor, send it.
    *
-   * Buffering is bounded: past `perfHtmlLimit` the already-read chunks are
+   * Buffering is bounded: past `injectHtmlLimit` the already-read chunks are
    * flushed and the rest streams through untouched (a degraded response, logged,
    * never a hung one).
    */
-  forwardInjecting(up, res, headers, rewrite = null) {
+  forwardInjecting(up, res, headers) {
     const chunks = [];
     let total = 0;
     let overflowed = false;
     up.on('data', (chunk) => {
       if (overflowed) return;
       total += chunk.length;
-      if (total > this.perfHtmlLimit) {
+      if (total > this.injectHtmlLimit) {
         overflowed = true;
-        this.log('[perf] 响应超过 ' + this.perfHtmlLimit + ' 字节，本次跳过性能注入');
+        this.log('[sidebar] 响应超过 ' + this.injectHtmlLimit + ' 字节，本次跳过注入');
         res.writeHead(up.statusCode ?? 502, headers);
         for (const buffered of chunks) res.write(buffered);
         chunks.length = 0;
@@ -1293,7 +1149,7 @@ class DshWebProxy {
     up.on('end', () => {
       if (overflowed) return;
       const source = Buffer.concat(chunks).toString('utf8');
-      const body = Buffer.from(rewrite === null ? this.injectPerfStyle(source) : rewrite(source), 'utf8');
+      const body = Buffer.from(this.injectSidebarScripts(source), 'utf8');
       // The body is no longer the upstream's: dropping the validators and
       // switching from chunked to a known length keeps the response legal
       // (dsh answers `transfer-encoding: chunked`; keeping it AND sending a
@@ -1662,35 +1518,6 @@ class DshService {
 const SKIN_FALLBACK_START = "# --- skin-disable fallback (auto-added: web profile missing) ---";
 const SKIN_FALLBACK_END = "# --- end skin-disable fallback ---";
 
-// Optional skin center mount (settings.enableSkinCenter): the @linxin666 skin
-// picker + its settings card host, appended to the plugin-owned
-// notes-assistant.patch.yml overlay.
-//
-// ⚠️ THE ROW IS APPENDED ONLY WHEN THE PACKAGES ARE ALREADY INSTALLED IN THIS
-// PROFILE (`skinCenterMountable` is a pure filesystem check). This plugin used to
-// make that true implicitly, by mirroring the whole web profile's @linxin666 scope
-// into this profile with directory junctions on every start. That is gone
-// (2026-09-26): the machine has been through a total loss of the harness home in
-// which a directory link was the suspected vector, and a global guard now forbids
-// link creation — this plugin must not be the one component still creating links
-// where nothing can see it (`symlinkSync` from a renderer is invisible to that
-// guard). Installing is now an explicit action (settings page → 安装到侧栏 profile),
-// which runs `dsh plugin add` and reports failure instead of pretending.
-const SKIN_CENTER_INSERT = [
-  '',
-  '# Optional skin center (settings.enableSkinCenter): mount the @linxin666 skin',
-  '# picker + its settings card host. Only appended when those packages are',
-  '# installed in THIS profile — installing them is an explicit settings action',
-  '# (`dsh plugin add`, needs pnpm/network), because they carry real runtime',
-  '# dependencies (jpeg-js, lightningcss + its native binary, yaml, schemastery).',
-  '# A row whose package cannot resolve would not boot this profile.',
-  '- insert:',
-  "    - id: ui-skin-center",
-  "      name: '@linxin666/dsh-client-ui-skin-center'",
-  "    - id: ui-web-ui-settings",
-  "      name: '@linxin666/dsh-client-ui-web-ui-settings'"
-].join('\n');
-
 /**
  * Read every `ui-skin-*` id the machine-level patch ($DSH_HOME/cordis.patch.yml)
  * references — both the `id:` form and the `@linxin666/dsh-client-ui-skin-*`
@@ -1732,36 +1559,14 @@ function buildSkinFallbackBlock(home) {
   return `\n${SKIN_FALLBACK_START}\n${rows}\n${SKIN_FALLBACK_END}\n`;
 }
 
-/** The @linxin666 scope this profile resolves packages from. */
-function obsidianSkinScope(home) {
-  return join(home, 'profiles', PRESET_NAME, 'node_modules', '@linxin666');
-}
-
-/** The web profile's @linxin666 scope — where the packages can be COPIED FROM (source availability only). */
-function webSkinScope(home) {
-  return join(home, 'profiles', 'web', 'node_modules', '@linxin666');
-}
-
-
-/** The two @linxin666 packages the optional skin center actually mounts. */
-const SKIN_CENTER_PACKAGES = ['dsh-client-ui-skin-center', 'dsh-client-ui-web-ui-settings'];
-
-/** True when every given package exists under `scope`. */
-function packagesPresent(scope, packages = SKIN_CENTER_PACKAGES) {
-  return packages.every((pkg) => existsSync(join(scope, pkg)));
-}
-
 /**
  * The `dsh.profile.bundles` of THIS profile.
  *
- * Matters because a registered bundle contributes its OWN patch: both skin-center
- * packages declare `dsh.bundle.patch` pointing at a patch that inserts exactly the
- * two rows `SKIN_CENTER_INSERT` inserts. So once they are bundles, appending that
- * block here would repeat the same entry ids — verified on the real profile
- * (2026-09-26) with `dsh --profile notes-assistant --dump-config`, where the rows
- * appear under `# == @linxin666/dsh-client-ui-skin-center`, i.e. they come from the
- * package, not from our overlay. `dsh plugin add` (which the button below runs)
- * registers a bundle, so this is the normal outcome of using that button.
+ * `dsh.profile.bundles` is exactly the list dsh's plugin-manager reads, so this
+ * is the same predicate the manager uses to decide a package is present. It is
+ * used by `mathMemoryBundled` (the overlay must not re-declare rows the bundle
+ * already registers) and by the local-bundle conflict check — not by any skin
+ * logic (the opt-in skin center was removed on 2026-10-18).
  */
 function profileBundles(home) {
   try {
@@ -1773,91 +1578,6 @@ function profileBundles(home) {
   }
 }
 
-/** True when both skin-center packages are RESOLVABLE in this profile (whatever provides them). */
-function skinCenterInstalled(home) {
-  return packagesPresent(obsidianSkinScope(home));
-}
-
-/** True when this profile already carries both packages as registered bundles. */
-function skinCenterBundled(home) {
-  const bundles = profileBundles(home);
-  return SKIN_CENTER_PACKAGES.every((pkg) => bundles.includes('@linxin666/' + pkg));
-}
-
-/**
- * True when the plugin ITSELF must mount the skin center: the toggle is on, both
- * packages are installed in THIS profile, and their own bundle patches are not
- * already inserting those rows. Pure filesystem check on purpose — this runs inside
- * `writeNotesAssistantPatch`, which must never have side effects.
- */
-function skinCenterMountable(settings, home) {
-  if (settings.enableSkinCenter !== true) return false;
-  if (!skinCenterInstalled(home)) return false;
-  return !skinCenterBundled(home);
-}
-
-/**
- * True when the packages could still be OBTAINED: the web profile has them, so
- * `dsh plugin add` has a version to install (it may also fetch from the registry).
- */
-function skinCenterInstallable(home) {
-  return packagesPresent(webSkinScope(home));
-}
-
-/**
- * Install the optional skin-center packages into THIS profile.
- *
- * WHY AN EXPLICIT ACTION (2026-09-26). The plugin used to guarantee
- * `skinCenterMountable` by mirroring the web profile's whole @linxin666 scope
- * into this profile with directory junctions on every start. See the
- * SKIN_CENTER_INSERT comment for why that is gone. Copying files instead is not
- * an option either: these packages carry real runtime dependencies (jpeg-js,
- * lightningcss + its native binary, yaml, schemastery), so `dsh plugin add` is
- * the only correct installer — and that needs pnpm/network, which is exactly why
- * it runs when the user asks for it.
- *
- * @param {string} home harness home ($DSH_HOME)
- * @param {(result: {ok: boolean, detail: string}) => void} done
- */
-function installSkinCenterPackages(home, done) {
-  const specs = SKIN_CENTER_PACKAGES.map((pkg) => '@linxin666/' + pkg);
-  const args = ['plugin', '--profile', PRESET_NAME, 'add', ...specs];
-  let child = null;
-  try {
-    child = spawn('dsh', args, {
-      env: { ...process.env, DSH_HOME: home },
-      shell: process.platform === 'win32',
-      // stdio: 'ignore' — the sandbox forbids capturing a child's output through
-      // pipes, and the install’s own log is not what we report. Success is decided
-      // by the filesystem below, never by an exit code.
-      stdio: 'ignore'
-    });
-  } catch (error) {
-    done({ ok: false, detail: String(error) });
-    return;
-  }
-  child.on('error', (error) => done({ ok: false, detail: String(error) }));
-  child.on('close', () => {
-    // Never trust the exit code alone: the packages must be resolvable HERE.
-    // NOTE the predicate: `skinCenterInstalled`, not `skinCenterMountable` —
-    // `dsh plugin add` registers them as BUNDLES, and a bundled skin center needs no
-    // insert from us, so the mount predicate is deliberately false right after a
-    // successful install.
-    const ok = skinCenterInstalled(home);
-    if (!ok) {
-      done({ ok: false, detail: '安装命令已结束，但 ' + obsidianSkinScope(home) + ' 里仍找不到这两个包' });
-      return;
-    }
-    done({
-      ok: true,
-      detail: skinCenterBundled(home)
-        ? '已作为 profile bundle 安装（皮肤中心行由这两个包自己的 patch 提供）'
-        : '已安装到 ' + obsidianSkinScope(home) + '（插件会负责插入挂载行）'
-    });
-  });
-}
-
-/** Build the plugin-owned notes-assistant.patch.yml content (embedded base + optional skin center). */
 /**
  * Markers around the overlay rows that the INSTALLED PACKAGE already provides (S3, 2026-09-26).
  *
@@ -1897,14 +1617,15 @@ function mathMemoryBundled(home) {
  *     the overlay is its only declaration in this profile;
  *   · the generated declaration — it does not live here at all any more (B3 moved it to the profile's
  *     own `cordis.patch.yml`), so there is nothing to strip for it.
+ *
+ * The first parameter is intentionally unused since the opt-in skin-center mount was removed
+ * (2026-10-18). It stays because `scripts/check-overlay-bundle-rows.mjs` calls the SHIPPED function
+ * with two positional arguments — do not "clean it up" without updating that gate in the same change.
  */
-function buildNotesAssistantPatch(settings, home) {
+function buildNotesAssistantPatch(_settings, home) {
   let content = EMBEDDED_PRESET['profile-notes-assistant.patch.yml'];
   if (mathMemoryBundled(home)) {
     content = stripBundleOwnedRows(content);
-  }
-  if (skinCenterMountable(settings, home)) {
-    content += '\n\n' + SKIN_CENTER_INSERT + '\n';
   }
   return content;
 }
@@ -1925,9 +1646,9 @@ function stripBundleOwnedRows(content) {
 }
 
 /**
- * Write notes-assistant.patch.yml: refresh the embedded content, append the
- * optional skin-center block, and recompute the machine-local skin-disable block
- * in ONE write (so a boot never sees a patch file with a stale disable list).
+ * Write notes-assistant.patch.yml: refresh the embedded content and recompute the
+ * machine-local skin-disable block in ONE write (so a boot never sees a patch file
+ * with a stale disable list).
  */
 function writeNotesAssistantPatch(plugin, home) {
   const patchPath = join(home, 'profiles', PRESET_NAME, 'notes-assistant.patch.yml');
@@ -2421,21 +2142,6 @@ class DshMathView extends ItemView {
       this.suspendRecheck = undefined;
     }
     if (this.offStatus !== null) this.offStatus();
-  }
-
-  /**
-   * Reload the frame through a blank document, so a changed proxy behaviour
-   * (侧栏性能模式) applies without restarting the dsh service. The conversation
-   * itself lives in the service, not in the frame.
-   */
-  reloadFrame() {
-    if (this.iframe === null || this.iframe === undefined) return;
-    const src = this.iframe.getAttribute('src');
-    if (src === null || src === '') return;
-    this.iframe.setAttribute('src', 'about:blank');
-    setTimeout(() => {
-      if (this.iframe !== null && this.iframe !== undefined) this.iframe.setAttribute('src', src);
-    }, 30);
   }
 }
 
@@ -3469,21 +3175,6 @@ class DshObsidianMathPlugin extends Plugin {
     }
   }
 
-  /**
-   * Force every open assistant frame to reload (used when a proxy-level setting
-   * changed — the injected stylesheet only exists in newly served HTML).
-   */
-  reloadViews() {
-    try {
-      for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
-        const view = leaf.view;
-        if (typeof view?.reloadFrame === 'function') view.reloadFrame();
-      }
-    } catch {
-      // best-effort: closing and reopening the panel does the same thing
-    }
-  }
-
   async activateView() {
     try {
       const { workspace } = this.app;
@@ -3703,30 +3394,6 @@ class DshObsidianSettingTab extends PluginSettingTab {
         await this.plugin.saveSettings();
       }));
 
-    new Setting(containerEl)
-      .setName('挂载皮肤中心 UI（高级 / 通常无需开启）')
-      .setDesc('在笔记 profile 里额外挂载皮肤中心（皮肤选择 + 背景透明度）。装了 dsh-web-all 聚合包时是冗余的；否则要点下面的按钮真装进本 profile（需 pnpm / 网络）。重启 dsh 后生效。')
-      .addToggle((toggle) => toggle.setValue(this.plugin.settings.enableSkinCenter).onChange(async (value) => {
-        this.plugin.settings.enableSkinCenter = value;
-        await this.plugin.saveSettings();
-        try {
-          const location = this.plugin.service.location();
-          if (location !== null) {
-            writeNotesAssistantPatch(this.plugin, location.home);
-            if (value && !skinCenterInstalled(location.home)) {
-              new Notice('已开启皮肤中心，但这两个包还没装进笔记 profile：请点下面的「把皮肤中心装进侧栏 profile」按钮。');
-            } else if (value && skinCenterBundled(location.home)) {
-              new Notice('皮肤中心是照包的 bundle patch 挂载的（不受这个开关控制）；重启 dsh 服务后生效。');
-            } else {
-              new Notice(value ? '皮肤中心已开启，重启 dsh 服务后生效。' : '皮肤中心已关闭，重启 dsh 服务后生效。');
-            }
-          }
-        } catch (error) {
-          new Notice('更新皮肤中心配置失败：' + String(error));
-        }
-        this.display();
-      }));
-
     // 离线通道的"机会式包化"开关。默认开；关掉 = 强制平铺（等价于 CLI 的 --flat）。
     new Setting(containerEl)
       .setName('安装时优先把本插件装成 dsh 的包')
@@ -3738,58 +3405,6 @@ class DshObsidianSettingTab extends PluginSettingTab {
           ? '已开启：下次安装 / 重装 dsh 配置时会优先装成包（dsh「插件」页可见）。'
           : '已关闭：将使用"平铺"形态（dsh「插件」页不可见，功能不受影响）。');
         this.display();
-      }));
-
-    // The ONE place that puts @linxin666 into this profile — explicit, because it
-    // needs pnpm/network (the packages carry real runtime dependencies) and
-    // because doing it implicitly was what the junction mirror used to hide.
-    new Setting(containerEl)
-      .setName('把皮肤中心装进侧栏 profile')
-      .setDesc(this.plugin.service.location() === null
-        ? '未检测到 dsh：先在设置里配置 dsh 安装目录。'
-        : (skinCenterInstalled(this.plugin.service.location().home)
-          ? (skinCenterBundled(this.plugin.service.location().home)
-            ? '✅ 已安装为 profile bundle——皮肤中心行由这两个包自己的 patch 提供，已不受上面的开关控制。'
-            : '✅ 已安装到 ' + obsidianSkinScope(this.plugin.service.location().home) + '（插件负责插入挂载行，受上面的开关控制）。')
-          : (skinCenterInstallable(this.plugin.service.location().home)
-            ? '运行 `dsh plugin --profile ' + PRESET_NAME + ' add @linxin666/dsh-client-ui-skin-center @linxin666/dsh-client-ui-web-ui-settings`。需要 pnpm 与网络，可能要几十秒。'
-            : '未检测到 web profile 里的皮肤包，暂时没有可装的版本。')))
-      .addButton((button) => button
-        .setButtonText('安装到侧栏')
-        .setDisabled(this.plugin.service.location() === null)
-        .onClick(() => {
-          const location = this.plugin.service.location();
-          if (location === null) return;
-          button.setDisabled(true);
-          new Notice('开始安装皮肤中心包（可能需要几十秒）…');
-          installSkinCenterPackages(location.home, async (result) => {
-            if (result.ok) {
-              new Notice('皮肤中心包已装进笔记 profile：重启 dsh 服务后生效。' + result.detail);
-            } else {
-              new Notice('皮肤中心包安装未完成：' + result.detail);
-            }
-            this.display();
-          });
-        }));
-
-    new Setting(containerEl)
-      .setName('侧栏性能模式（默认开启）')
-      .setDesc('去掉侧栏这份渲染里的毛玻璃与常驻动画——侧栏卡顿的主要来源。颜色、排版、布局不变；关闭后恢复皮肤原样（可能重新卡顿）。')
-      .addToggle((toggle) => toggle.setValue(this.plugin.settings.sidebarPerformanceMode !== false).onChange(async (value) => {
-        this.plugin.settings.sidebarPerformanceMode = value;
-        await this.plugin.saveSettings();
-        this.plugin.reloadViews();
-        new Notice(value ? '侧栏性能模式已开启，面板正在重新加载。' : '侧栏性能模式已关闭（侧栏恢复皮肤原样），面板正在重新加载。');
-      }));
-
-    new Setting(containerEl)
-      .setName('侧栏加载皮肤动态装饰（hero 场景 / 状态角色）')
-      .setDesc('关闭后侧栏不再加载皮肤的客户端脚本：hero 场景、状态角色、信号芯片随之消失（配色、字体、布局来自样式表，不受影响）。它也是侧栏卡顿的最大来源之一。')
-      .addToggle((toggle) => toggle.setValue(this.plugin.settings.sidebarSkinScripts !== false).onChange(async (value) => {
-        this.plugin.settings.sidebarSkinScripts = value;
-        await this.plugin.saveSettings();
-        this.plugin.reloadViews();
-        new Notice(value ? '侧栏已恢复皮肤动态装饰，面板正在重新加载。' : '侧栏已停用皮肤动态脚本（最流畅），面板正在重新加载。');
       }));
 
     containerEl.createEl('h3', { text: '笔记链接' });

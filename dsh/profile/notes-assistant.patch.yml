@@ -39,30 +39,12 @@
     - id: math-memory-client-panel
       name: '@dsh-math-memory/client-ui-memory-panel'
 
-# The skin manager writes a global patch ($DSH_HOME/cordis.patch.yml) that
-# inserts the ACTIVE web skin into EVERY profile. This profile no longer
-# connects the two by creating directory links: the plugin used to mirror the
-# web profile's @linxin666 scope with junctions (syncGlobalPackageLinks), and
-# that mechanism is retired (2026-09-26) — a global guard now forbids link
-# creation, so this plugin must not be the one component still making them. On
-# every start `buildSkinFallbackBlock` reads the global patch and disables, per
-# id, any skin row this profile cannot resolve; a skin therefore applies here
-# only when its package is actually installed in THIS profile.
+# This profile must boot with no web profile and no @linxin666 package. The
+# plugin mounts nothing from that family here (2026-10-18: the opt-in sidebar
+# skin center was removed; skin is used only by the main `web` profile on 3080).
 #
-# The skin CENTER UI (ui-skin-center + its settings card host
-# ui-web-ui-settings) is optional and controlled by the Obsidian plugin's
-# "启用皮肤中心" setting. Installing them is an explicit action on the settings
-# page (`dsh plugin add` the two @linxin666 packages; needs pnpm/network) — the
-# plugin no longer derives them from a web profile. When both packages are
-# installed HERE and not yet registered as bundles, the plugin appends an
-# `insert:` block for them to THIS file at runtime; once `dsh plugin add` has
-# registered them as bundles their own patch mounts the rows and no insert is
-# appended. This base file mounts neither, so the default boot stays independent
-# of the @linxin666 UI plugin family.
-#
-# dsh 0.1.5 / dsh-web-all 0.3.20: the aggregate web bundle now mounts its own
-# `web-ui-skin-center` row, so on a machine carrying the aggregate this optional
-# block is redundant (harmless: the host half runs once, the browser half is
-# deduped by package name). It remains the only route to a skin picker on a
-# `web` profile that has the skin packages but no aggregate. See
-# docs/dsh-0.1.5-adaptation.md §3.5 and §4 B2.
+# Boot safety net: on every start `buildSkinFallbackBlock` reads the machine-level
+# patch ($DSH_HOME/cordis.patch.yml) and disables, per id, any skin row this
+# profile cannot resolve. skin-center 0.4.x no longer writes such rows, but old
+# installs may still carry them; without this net one stale row would kill the
+# boot. This base file mounts neither the skin nor the skin center.

@@ -68,7 +68,7 @@ Open the sidebar and start a conversation. At the start of each session the assi
 Development commands:
 
 ```bash
-npm test          # syntax + 478 zero-token regression checks + 69 route-level checks + 8 real-dsh handshake checks + 32 loopback-proxy checks + installer e2e (drift detection)
+npm test          # syntax + 478 zero-token regression checks + 69 route-level checks + 8 real-dsh handshake checks + 24 loopback-proxy checks + installer e2e (drift detection)
 npm run qa        # engine probe (no API cost)
 node scripts/build-obsidian.mjs   # rebuild main.js after changing shared files
 ```

@@ -46,8 +46,6 @@ const SESSION = arg('session', '');
 /** 直接打一个已经在跑的实例（如 Obsidian 反代 3180），跳过自己启动 dsh。 */
 const ENTRY = arg('entry', '');
 const VIA_PROXY = !process.argv.includes('--no-proxy');
-const SKIN_SCRIPTS = arg('skin-scripts', 'on') === 'on';
-const PERF = arg('perf', 'on') === 'on';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const httpGet = (url) => new Promise((res, rej) => {
@@ -245,7 +243,7 @@ try {
   entryUrl = launchUrl;
   if (VIA_PROXY) {
     const DshWebProxy = shippedProxyClass();
-    proxy = new DshWebProxy({ settings: { sidebarPerformanceMode: PERF, sidebarSkinScripts: SKIN_SCRIPTS } });
+    proxy = new DshWebProxy();
     proxy.upstreamPort = Number(new URL(launchUrl).port);
     await proxy.listen(0);
     if (!await proxy.redeem(launchUrl)) throw new Error('代理无法兑换启动 token');
@@ -285,7 +283,7 @@ try {
     return {
       url: location.href, skin: document.documentElement.dataset.dshSkin ?? null,
       elements: document.querySelectorAll('*').length,
-      perfStyle: !!document.getElementById('dsh-obsidian-sidebar-perf'),
+      noteLink: !!document.getElementById('dsh-obsidian-note-link'),
       buttons: document.querySelectorAll('button').length,
       bootKeys: Object.keys(boot),
       modules,

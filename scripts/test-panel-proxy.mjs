@@ -13,9 +13,13 @@
 // The class under test is EXTRACTED FROM the shipped template (not re-typed) and
 // run against a stub upstream that reproduces dsh's authority + cookie rules.
 //
-// It also covers 侧栏性能模式: the proxy rewrites the HTML document it serves (the
-// only way to reach the cross-origin sidebar frame), which is why the stub serves
-// a realistic `</head>` document, a bare one, a gzip one and header echoes.
+// It also covers the sidebar HTML injection: the proxy rewrites the HTML document
+// it serves (the only way to reach the cross-origin sidebar frame) to add the
+// note-link interceptor — ALWAYS, because that interceptor is functional. The
+// proxy's old "侧栏性能模式" CSS + skin-hooks rewriting was removed on 2026-10-18
+// (see .docaudit/perf-audit.md); the injection path itself stays, which is why the
+// stub still serves a realistic `</head>` document, a bare one, a gzip one and
+// header echoes.
 import { readFileSync } from 'node:fs';
 import { createServer, request as httpRequest } from 'node:http';
 import { createHash } from 'node:crypto';
@@ -72,20 +76,6 @@ const cookieNameFor = (authority) =>
 // ── stub upstream: exactly dsh's rules (authority-named cookie, 401 without) ─
 const LAUNCH_TOKEN = 'stub-launch-token_ABC-123';
 const SHELL = '<!doctype html><html><head><title>dsh</title></head><body><script>window.__DSH_BOOT__={}</script></body></html>';
-// Shape of the real skin's hook module around the two loops the perf mode slows
-// down (orca-link hooks.mjs, verbatim excerpts).
-const SKIN_HOOKS = [
-  'export function apply(ctx) {',
-  '  const sidebarSyncDisposer = (() => {',
-  '    const resizeObserver = typeof ResizeObserver === \'undefined\' ? undefined : new ResizeObserver(() => {',
-  '          if (observedSidebar) syncObservedSidebar(observedSidebar)',
-  '        })',
-  '  })()',
-  '  const scheduleTick = () => {',
-  '    timeout = setTimeout(tick, statusFrameDuration(status, sequenceIndex))',
-  '  }',
-  '}'
-].join('\n');
 let upstreamPort = 0;
 const upstream = createServer((req, res) => {
   const authority = req.headers.host;
@@ -110,28 +100,6 @@ const upstream = createServer((req, res) => {
     if (url.pathname === '/bare') {
       res.writeHead(200, { 'content-type': 'text/html' });
       res.end('<!doctype html><body>bare');
-      return;
-    }
-    // The skin's client hook module — the file 侧栏性能模式 rewrites. It answers
-    // gzip whenever the client advertises it, exactly like dsh does, so the
-    // rewrite path is only reachable when the proxy strips accept-encoding.
-    if (url.pathname === '/api/skin-center/v2/skins/orca-link/hooks.mjs') {
-      const body = Buffer.from(SKIN_HOOKS, 'utf8');
-      if (String(req.headers['accept-encoding'] ?? '').includes('gzip')) {
-        const gz = gzipSync(body);
-        res.writeHead(200, { 'content-type': 'text/javascript', 'content-encoding': 'gzip', 'content-length': String(gz.length) });
-        res.end(gz);
-        return;
-      }
-      res.writeHead(200, { 'content-type': 'text/javascript' });
-      res.end(body);
-      return;
-    }
-    // A skin whose hook module changed shape: the anchors are gone, so the proxy
-    // must serve it untouched instead of guessing.
-    if (url.pathname === '/api/skin-center/v2/skins/other/hooks.mjs') {
-      res.writeHead(200, { 'content-type': 'text/javascript' });
-      res.end('export function apply() { /* rewritten upstream */ }\n');
       return;
     }
     // Always gzip, whatever the client advertised: the proxy must pass it through
@@ -204,27 +172,28 @@ check('proxy serves the app shell (no 401)', index.status === 200 && html.includ
 const asset = await fetch(at('/assets/index-x.js'), { redirect: 'manual' });
 check('proxy serves static assets', asset.status === 200 && (await asset.text()).length > 500);
 
-// 3b. 侧栏性能模式: the injected stylesheet is what reaches the cross-origin frame
+// 3b. Sidebar HTML injection: the note-link interceptor is what reaches the
+// cross-origin frame. It is injected UNCONDITIONALLY — it is functional (a link
+// click must stay inside the sidebar instead of opening the system browser), so
+// there is no setting that can turn it off. The old 侧栏性能模式 stylesheet and the
+// skin-hooks rewrite that used to share this path were deleted 2026-10-18.
 const nav = { accept: 'text/html,application/xhtml+xml' };
 const injected = await get('/', nav);
 const injectedText = injected.body.toString('utf8');
-check('perf: the HTML document is injected before </head>',
-  injectedText.includes(`<style id="${proxy.perfStyleId}">`) && injectedText.indexOf(proxy.perfStyleId) < injectedText.indexOf('</head>'),
+check('inject: the HTML document carries the note-link interceptor before </head>',
+  injectedText.includes(`<script id="${proxy.noteLinkScriptId}"`) && injectedText.indexOf(proxy.noteLinkScriptId) < injectedText.indexOf('</head>'),
   `status=${injected.status}`);
-check('perf: the sheet neutralizes the cross-frame backdrop blur and the endless animations',
-  injectedText.includes('backdrop-filter: none !important') && injectedText.includes('animation-iteration-count: 1 !important'),
-  `bytes=${injected.body.length}`);
-check('perf: the shell itself is unchanged around the injection',
+check('inject: the shell itself is unchanged around the injection',
   injectedText.includes('__DSH_BOOT__') && injectedText.startsWith('<!doctype html>') && injectedText.includes('</body></html>'));
-check('perf: a navigation asks the upstream for an uncompressed body to inject into',
+check('inject: a navigation asks the upstream for an uncompressed body to inject into',
   (await get('/headers', { ...nav, 'accept-encoding': 'br' })).body.toString('utf8').includes('"sawAcceptEncoding":null'));
-check('perf: a non-navigation keeps its accept-encoding (assets stay compressed)',
+check('inject: a non-navigation keeps its accept-encoding (assets stay compressed)',
   (await get('/headers', { accept: '*/*', 'accept-encoding': 'br' })).body.toString('utf8').includes('"sawAcceptEncoding":"br"'));
 const assetBody = await get('/assets/index-x.js', nav);
-check('perf: non-HTML responses are never rewritten',
-  !assetBody.body.toString('utf8').includes(proxy.perfStyleId) && assetBody.body.toString('utf8').startsWith('/*bundle*/'));
+check('inject: non-HTML responses are never rewritten',
+  !assetBody.body.toString('utf8').includes(proxy.noteLinkScriptId) && assetBody.body.toString('utf8').startsWith('/*bundle*/'));
 const bare = await get('/bare', nav);
-check('perf: a document without </head> passes through whole',
+check('inject: a document without </head> passes through whole',
   bare.body.toString('utf8') === '<!doctype html><body>bare', bare.body.toString('utf8').slice(0, 40));
 const gz = await get('/gz', nav);
 let gzText = '';
@@ -233,50 +202,17 @@ try {
 } catch {
   gzText = '(not gzip)';
 }
-check('perf: a gzip document passes through byte-identical (never injected into compressed bytes)',
+check('inject: a gzip document passes through byte-identical (never injected into compressed bytes)',
   gz.headers['content-encoding'] === 'gzip' && gzText === SHELL, `encoding=${gz.headers['content-encoding']}`);
-proxy.plugin = { settings: { sidebarPerformanceMode: false } };
+// Leftover settings keys from 0.8.x are inert: even with both "off", the
+// interceptor is still injected (the setting no longer exists, and a stale
+// data.json must not re-create the old "links open the system browser" bug).
+proxy.plugin = { settings: { sidebarPerformanceMode: false, sidebarSkinScripts: false } };
 const off = await get('/', nav);
-check('perf: switching 侧栏性能模式 off leaves the document exactly as dsh served it',
-  off.body.toString('utf8') === SHELL, `bytes=${off.body.length}`);
-proxy.plugin = { settings: { sidebarPerformanceMode: true } };
-
-// 3c. 侧栏性能模式 also rewrites the skin's client hook module: that JS is the
-// measured cause of the sidebar stutter (the CSS effects are not), so the proxy
-// slows its two per-frame/per-second loops while keeping the skin's look.
-const hooks = await get('/api/skin-center/v2/skins/orca-link/hooks.mjs', { accept: '*/*' });
-const hooksText = hooks.body.toString('utf8');
-check('perf: the skin hook module arrives uncompressed and rewritten (debounced sidebar sync)',
-  hooksText.includes('__dshSidebarSyncRo') && hooksText.includes('setTimeout(() => syncObservedSidebar(observedSidebar), 180)'),
-  `bytes=${hooks.body.length} encoding=${hooks.headers['content-encoding'] ?? 'none'}`);
-check('perf: the character loop is floored at 1s instead of running ~5x/s',
-  hooksText.includes('Math.max(1000, statusFrameDuration(status, sequenceIndex))'));
-check('perf: the module is otherwise byte-identical to what the skin shipped',
-  hooksText.replace('new ResizeObserver(() => { if (observedSidebar) { clearTimeout(window.__dshSidebarSyncRo); window.__dshSidebarSyncRo = setTimeout(() => syncObservedSidebar(observedSidebar), 180) } })', 'new ResizeObserver(() => {\n          if (observedSidebar) syncObservedSidebar(observedSidebar)\n        })')
-    .replace('timeout = setTimeout(tick, Math.max(1000, statusFrameDuration(status, sequenceIndex)))', 'timeout = setTimeout(tick, statusFrameDuration(status, sequenceIndex))') === SKIN_HOOKS);
-const otherHooks = await get('/api/skin-center/v2/skins/other/hooks.mjs', { accept: '*/*' });
-check('perf: a skin whose anchors changed is served UNTOUCHED (a stale patch never breaks the skin)',
-  otherHooks.body.toString('utf8') === 'export function apply() { /* rewritten upstream */ }\n');
-proxy.plugin = { settings: { sidebarPerformanceMode: false } };
-const hooksOff = await get('/api/skin-center/v2/skins/orca-link/hooks.mjs', { accept: '*/*', 'accept-encoding': 'gzip' });
-const hooksOffText = hooksOff.headers['content-encoding'] === 'gzip'
-  ? gunzipSync(hooksOff.body).toString('utf8')
-  : hooksOff.body.toString('utf8');
-check('perf: with the mode off the hook module is passed through compressed and unpatched',
-  hooksOff.headers['content-encoding'] === 'gzip' && hooksOffText === SKIN_HOOKS && !hooksOffText.includes('__dshSidebarSyncRo'),
-  `encoding=${hooksOff.headers['content-encoding'] ?? 'none'}`);
-// The stronger, opt-in tier: the sidebar loads a no-op hooks module instead of the
-// skin's. Measured best (zero frames > 50 ms), at the cost of the decorations.
-proxy.plugin = { settings: { sidebarPerformanceMode: true, sidebarSkinScripts: false } };
-const stubbed = await get('/api/skin-center/v2/skins/orca-link/hooks.mjs', { accept: '*/*', 'accept-encoding': 'gzip' });
-const stubbedText = stubbed.body.toString('utf8');
-check('perf: with 侧栏加载皮肤动态装饰 off the module is replaced by a no-op that keeps the contract',
-  stubbedText.includes('export default function defineSkinHooks()') && stubbedText.includes('apply() {}')
-  && !stubbedText.includes('syncObservedSidebar'),
-  `bytes=${stubbed.body.length}`);
-check('perf: the no-op module still answers 200 with a script content-type',
-  stubbed.status === 200 && /javascript/i.test(String(stubbed.headers['content-type'] ?? '')));
-proxy.plugin = { settings: { sidebarPerformanceMode: true } };
+check('inject: leftover 0.8.x settings cannot disable the interceptor (always on)',
+  off.body.toString('utf8').includes(proxy.noteLinkScriptId) && off.body.toString('utf8') !== SHELL,
+  `bytes=${off.body.length}`);
+proxy.plugin = null;
 
 // 4. the upstream must see the public authority (that is what keeps the cookie valid)
 const api = await fetch(at('/api'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
