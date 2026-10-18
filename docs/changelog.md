@@ -8,6 +8,18 @@
 - [`changelog-2026-Q3.md`](changelog-2026-Q3.md) —— 2026-08 ～ 2026-09 的历史分段（只读）
 - 本文件 = **2026-10 起**（最新在上；新条目追加在本索引之后）
 
+## 2026-10-18 · 修复 dsh 0.2.1 上每轮对话失败：`{{cwd}}` prompt variable 已不存在（**已实现**）
+
+**触发**：用户在 Obsidian 侧栏发消息时报 `unknown prompt variable "{{cwd}}" in section "deployment:persona-prefix"; registered variables: provider, model`，每一轮都失败、完全无法对话。
+
+**根因**：dsh 0.2.1-rc.2 的 prompt 插值只认注册过的变量，而注册表只剩 `provider` / `model`（`dsh-agent-loop/lib/index.js:1591-1592`）。本仓库的 preset / persona 前缀仍在写 `{{cwd}}`（`dsh/preset/agent.cordis.yml`、`dsh/profile/cordis.patch.yml` 的 GENERATED 块），于是每轮组装 system prompt 时直接抛错。`docs/dsh-0.2.1-assessment-2026-10-17.md` 的"破坏性变更 0 条"漏掉了 prompt variable 这一面，已在该文件顶部补实机更正。
+
+**改动**：
+- 从 preset 与 profile 的 persona 文本删掉 `{{cwd}}`（保留 `{{model}}`）；`node scripts/build-preset-declaration.mjs` 重新生成 `dsh/cordis.patch.yml` 的声明块；`main.js` 重建。部署后插件启动的 `ensurePresetDeclaration` 会把 profile 里的旧 GENERATED 块刷新成新文本。
+- 文档：本条目 + `CHANGELOG.md [Unreleased]` 一条问题修复 + 0.2.1 评估页的日期化更正。
+
+**验证**：`{{cwd}}` 在 `dsh/**` 与 `main.js` 中 0 命中；preset 声明生成检查、`check-bundle-freshness`、`check-doc-*` 均绿；待用户在真实 Obsidian 里发一条消息确认。
+
 ## 2026-10-18 · 删除侧栏性能模式 / 皮肤 hooks 改写 / opt-in 皮肤中心（**已实现**）
 
 **触发**：用户质疑"侧栏性能与皮肤卡顿"这一整套是否必要，并怀疑主 dsh web（3080）与侧栏（3180）本就互不冲突、皮肤中心适配是自造问题。三路只读审计（`.docaudit/skin-audit.md`、`perf-audit.md`、`profile-consistency.md`）支持该判断：

@@ -10,6 +10,10 @@
 > 证据来源：本机实装 `%APPDATA%\npm\node_modules\@deepseek-ai\dsh`（0.2.1-rc.2）+ 从 npm 拉取的 0.2.0-rc.2 tgz 基线 + 本仓库 v0.8.2 + 真 dsh 运行时探针。
 > 过程证据（不随版本控制发布）：`E:\software\ss\Deepseek-Harness\._dsh021-assessment\{01..04}-*.md`（client/host/触点/运行时四份）。
 
+> **⚠️ 2026-10-18 实机更正（用户报告）：本页"破坏性变更 0 条"不成立。**
+> 0.2.1-rc.2 的 prompt variable 注册表只剩 `provider` / `model`（`dsh-agent-loop/lib/index.js:1591-1592` 是唯一注册点），**`{{cwd}}` 不再被注册**；而本仓库 preset / persona 前缀仍写 `{{cwd}}`（当时的 `dsh/preset/agent.cordis.yml`、`dsh/profile/cordis.patch.yml`）。后果是侧栏**每一轮**都在组装 system prompt 时抛 `unknown prompt variable "{{cwd}}" in section "deployment:persona-prefix"; registered variables: provider, model`，完全无法对话。
+> 修法：从 persona 文本删掉 `{{cwd}}`（保留 `{{model}}`），重新生成 preset 声明、重建 `main.js`；部署后插件启动时 `ensurePresetDeclaration` 会把 profile 里的旧 GENERATED 块刷新掉。教训：0.2.1 的插值是**严格**的——文本里出现未注册变量不是降级，而是**该轮直接失败**。
+
 ---
 
 ## 0. 一页结论
