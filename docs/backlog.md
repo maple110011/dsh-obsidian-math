@@ -42,6 +42,7 @@
 | 命名空间隔离（`memoryRoot`） | 多套记忆共存时再做，需迁移 | 低（延后） |
 | 修正归档恢复的运行时文案 | `note-tools.mjs` 的 `note_recall` 提示仍说"可在记忆面板恢复"，但面板没有恢复按钮；改文案并重建 `main.js`、跑记忆回归 | 中 |
 | 老 vault 的模板刷新 | 安装器对已存在模板不覆盖（`install.mjs` 的 `copyFile(..., false)`），模板修正只对新装生效；需要"模板版本 + 升级时可选刷新"的设计 | 中 |
+| 文档一致性收尾（可选） | `docs/memory/` 的提案类文档（retrieval-v3 / strategy-layer / self-correction / v2-proposal / benchmark / obelisk-comparison）补 `类型：` 头；两份 `pending-decisions-*` 是否合并成单一决策索引（现在靠状态块区分） | 低 |
 
 ## 三、观察（满足触发条件再动）
 
