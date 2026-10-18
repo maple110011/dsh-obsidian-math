@@ -1,6 +1,9 @@
 # 可维护性审查落地台账（2026-09-11）
 
-> **状态**：`review` · 对应审查报告 [`maintainability-review-2026-09-11.md`](maintainability-review-2026-09-11.md)（该报告是**只读审计**，按当时 HEAD `fad0144` 写成，不改动）
+> 类型：historical（上述审计的整改台账，已完成）
+> 状态：historical —— 成文于 2026-09-11；开放项见 [`../backlog.md`((../backlog.md)。
+
+> **状态**：`review` · 对应审查报告 [`maintainability-review-2026-09-11.md`((maintainability-review-2026-09-11.md)（该报告是**只读审计**，按当时 HEAD `fad0144` 写成，不改动）
 > **版本**：仍为 **0.7.5**，**未发版**——发版是维护者的动作
 > **本轮结果**：`npm test` 从「受限环境下 2 处红 + 静默跳过 16 个门禁」变为 **29/29 全绿**；新增 5 个守卫、1 个门禁汇总器、1 个仓库维护协议
 
@@ -15,11 +18,11 @@
 | P2 | 11 | 8（P2-1/2/4/5/8/9/10/11） | 3（P2-3、P2-6、P2-7） | 0 |
 | P3 | 1 组 | 部分（构建日志字节数） | — | 若干小项 |
 
-第二轮（同日）翻掉的：**P1-6**（frontmatter 单一事实源 + 守卫）、**P2-5**（`schemaVersion` 读侧生效）、**P2-7**（死代码 + 捕获路径静默失败）、**P2-6** 第一项（`pathIsInside`/`pathInside` 统一）。第三轮：**P2-4**（全仓文档漂移排查 + 改名守卫）、**CHANGELOG `[0.7.5]` 重编**（只留事实，叙述移入 `docs/changelog.md`）。第四轮：**P2-8**（环境变量单一参考 + 双向守卫；门禁 29 → **30**）。第五轮：**P2-2 的第一半**（发布面钉住 + 扫描）+ **反馈 token 半途改名的收尾**（门禁 30 → **31**）。第六轮：**P2-2 的第二半**（用户可见面里那条示例 vault 路径——见该行「更正」）、**P2-1**（语义常量归一到代码）、**P2-11**（把"8/8"改成证据支持的说法）（门禁 31 → **32**）。
+第二轮（同日）翻掉的：**P1-6**（frontmatter 单一事实源 + 守卫）、**P2-5**（`schemaVersion` 读侧生效）、**P2-7**（死代码 + 捕获路径静默失败）、**P2-6** 第一项（`pathIsInside`/`pathInside` 统一）。第三轮：**P2-4**（全仓文档漂移排查 + 改名守卫）、**CHANGELOG `[0.7.5(` 重编**（只留事实，叙述移入 `docs/changelog.md`）。第四轮：**P2-8**（环境变量单一参考 + 双向守卫；门禁 29 → **30**）。第五轮：**P2-2 的第一半**（发布面钉住 + 扫描）+ **反馈 token 半途改名的收尾**（门禁 30 → **31**）。第六轮：**P2-2 的第二半**（用户可见面里那条示例 vault 路径——见该行「更正」）、**P2-1**（语义常量归一到代码）、**P2-11**（把"8/8"改成证据支持的说法）（门禁 31 → **32**）。
 
 > **⚠️ 关于"已验证"的一次自我更正（第六轮）**：第五轮我把 P2-2 记为 ✅，依据是"唯一硬编码本机路径在 gitignored 的 `deploy-local.mjs`"——**但那是另一个问题**。审查报告 P2-2 的证据其实是**用户可见文档里的示例 vault 路径**（`README.md:66` 等处的 `D:\Obsidian笔记数据库`），我当时没有回去读报告的原文，只是凭条目名推断，于是"修了一个相邻但不相同的问题"还打了勾——**这正是 P2-11 描述的那种失败模式（验收声明超出已提交的证据），我自己又犯了一次**。第六轮已按报告原文修复，并把"读原文再定范围"写进 `docs/changelog.md`。
 
-未做项**全部**登记在 [`docs/handoff.md`](handoff.md) §7（该仓库唯一的「未做」权威清单），不是口头承诺。
+未做项**全部**登记在 [`docs/handoff.md`((handoff.md) §7（该仓库唯一的「未做」权威清单），不是口头承诺。
 
 ## 2. 逐条台账
 
@@ -41,7 +44,7 @@
 | **P1-3** | 最大、也是用户真正安装的文件（`main.js` 呈现层）零自动化测试 | ✅ 已修（**不必起 Obsidian**） | `MemoryView` 把决策留在四个**纯**方法里（`layerEntries` / `pendingItems` / `cardMeta` / `trendText`，入参出参都是普通数据），DOM 调用都在它们的**调用方**。新增 `scripts/test-panel-present.mjs`（第 33 个门禁）：**从 `main.template.js` 的源码文本里提取这四个方法并求值**——测的是**真源码**而非副本，且接缝被改名/挪走会**报错**（"extraction moved；update this test"）而不是静默不测。覆盖 20 项：五层渲染与缺字段降级、无 `layers` 时的 records+templates 回退、「⚠️ 待处理」的计数规则（`decisions.total` 更大时胜出、**过期的更小 total 不得隐藏已列出的行**、sections 缺失时整块不显示）、卡片元信息的**分段与顺序**（含"无 hook 块也必须显示徽标"、"`harmed: 0` 不显示倒忙段"）、趋势（<2 点或全 0 不显示、只保留**最后 5 点**、非对象项忽略）。**变异验证两项**：把计数规则改成"declared 无条件胜出" → 精确失败（`total=1`）；把 `cardMeta` 改名 → 提取阶段即报错。**测试当场抓到一个真实缺陷**：可选字段用的是 `!== ''` 守卫，`undefined` 会漏过去并渲染出字面文本 `上次 undefined` → 已改为 `typeof === 'string' && !== ''`，并新增一条"残缺卡片不得渲染 undefined"的断言 |
 | **P1-4** | 提交进仓库的构建产物 `client.js` 没有任何再生成门禁 | ✅ 已修 | 新增 `scripts/check-client-bundle.mjs`：与一次全新构建**逐字节比对** + 形状检查。`build-client.mjs` 重构为导出 `buildClient()`，守卫复用同一份 esbuild 配置（避免第二份配置漂移）。本机 esbuild 子进程被环境禁止 → 按 SKIP 报告并仍做形状检查 |
 | **P1-5** | 巨型函数：`buildAuditReport` 582 行等 | ❌ 未做 | 登记在 §7 |
-| **P1-6** | frontmatter 有 6 个各自为政的解析器 | ✅ 已修 | 那个划边界的正则原本**复制了 15 处**（`math-memory.mjs` 12 / `memory-admin.mjs` 1 / `note-tools.mjs` 2），现在**全部归零**：规则搬进 `dsh/preset/hook-frontmatter.mjs`（`frontmatterSpan`/`frontmatterBlock`/`readFrontmatter`/`stripFrontmatter`/`replaceFrontmatter`/`replaceFrontmatterBlock`），6 个解析器保留各自**字段**解析（它们本来就解析不同字段，那部分是正当的）但共用边界判断。宿主树**不能 import** 它（Obsidian 的 `new Function` 注入绑定、不解析 import），所以 `memory-admin.mjs` 留**一份**拷贝，由新守卫 `check-frontmatter-source.mjs` 做**行为等价**校验（13 个 fixture，含空 body / CRLF / 行尾空格 / 无尾随换行 / `$$`+`$&` / 非首块 / 未闭合 / `---body` 无换行）。另外把「hook 解析器在插件里还能用吗」补进 `check-embedded-loader.mjs`（此前**零覆盖**，而这正是面板每次读卡都走的路）。**变异验证 4 项**：① 任一文件重写正则 → `[COPY]` 报出文件:行；② 宿主丢掉行尾空格容忍 → 等价校验失败；③ 宿主改闭合规则 → 报出 `shared={…} host=null`；④ 改坏 hook 块解析 → 「no longer parses a hook block」。`npm test` **29/29**（新增第 29 个门禁）；记忆回归仍 **240/240**（说明 15 处替换是行为保持的） |
+| **P1-6** | frontmatter 有 6 个各自为政的解析器 | ✅ 已修 | 那个划边界的正则原本**复制了 15 处**（`math-memory.mjs` 12 / `memory-admin.mjs` 1 / `note-tools.mjs` 2），现在**全部归零**：规则搬进 `dsh/preset/hook-frontmatter.mjs`（`frontmatterSpan`/`frontmatterBlock`/`readFrontmatter`/`stripFrontmatter`/`replaceFrontmatter`/`replaceFrontmatterBlock`），6 个解析器保留各自**字段**解析（它们本来就解析不同字段，那部分是正当的）但共用边界判断。宿主树**不能 import** 它（Obsidian 的 `new Function` 注入绑定、不解析 import），所以 `memory-admin.mjs` 留**一份**拷贝，由新守卫 `check-frontmatter-source.mjs` 做**行为等价**校验（13 个 fixture，含空 body / CRLF / 行尾空格 / 无尾随换行 / `$$`+`$&` / 非首块 / 未闭合 / `---body` 无换行）。另外把「hook 解析器在插件里还能用吗」补进 `check-embedded-loader.mjs`（此前**零覆盖**，而这正是面板每次读卡都走的路）。**变异验证 4 项**：① 任一文件重写正则 → `[COPY(` 报出文件:行；② 宿主丢掉行尾空格容忍 → 等价校验失败；③ 宿主改闭合规则 → 报出 `shared={…} host=null`；④ 改坏 hook 块解析 → 「no longer parses a hook block」。`npm test` **29/29**（新增第 29 个门禁）；记忆回归仍 **240/240**（说明 15 处替换是行为保持的） |
 | **P1-7** | `__CHECKS__` 分母手写，文档计数守卫锚在自报数上 | ✅ 已修 | proxy 自报 31→**实际 32**，auth 自报 7→**实际 8**；两套件改为 `check()` 内计数。文档锚点随之修正 |
 | **P1-8** | QA 探针的环境变量优先级**与产品相反**，可能在给另一个 vault 打分 | ✅ 已修 | `engine-probe.mjs` / `e2e.mjs` 改为与产品一致的 `DSH_WORKSPACE_ROOT ?? DSH_OBSIDIAN_VAULT`，并写明理由。全仓 grep 确认只有这两处相反 |
 
@@ -67,7 +70,7 @@
 |---|---|---|
 | 构建日志把 UTF-16 码元数当字节数报告 | ✅ 已修 | 中文密集型 `main.js` 少报约 10%（453446 vs 501340），而 CI 门禁比对字节；改为 `Buffer.byteLength` |
 | `check-embedded-loader.mjs` 的 `fnAt` **从未被赋值** ⇒ allowlist 锚点从模板末尾往回搜，永远校验**最后一个** loader（注释声称的是"最近的前一个"）。**今天正确纯属运气**：memory-admin 的 loader 恰好排最后 | ✅ 已修 | `return { …, fnAt: at }`；提取函数参数化（`text = template`）以便自测；新增自测——往合成模板末尾再接一个 loader，断言取到的仍是 memory-admin 的名单。**变异验证**：改回 `fnAt` → 自测报 **"returned a non-integer fnAt (undefined) … the `fnAt` bug is back"** |
-| `test-installer.mjs` 的 `vault cache removed` 断言**永不可能失败**：断言 `!existsSync(.deepseek/cache)`，但安装器从不创建该路径、夹具里也没有 | ✅ 已修 | 不是删断言，而是**让前置条件成立**：夹具先建出 `.deepseek/cache/captured-sessions.json`，再断言 `--purge` 删掉它。修完立刻证明该行为**确实实现了**（安装器日志 `[remove] …\.deepseek\cache`）——也就是说这条断言过去既没保护代码、也没保护"`--purge` 会清缓存"这个文档承诺 |
+| `test-installer.mjs` 的 `vault cache removed` 断言**永不可能失败**：断言 `!existsSync(.deepseek/cache)`，但安装器从不创建该路径、夹具里也没有 | ✅ 已修 | 不是删断言，而是**让前置条件成立**：夹具先建出 `.deepseek/cache/captured-sessions.json`，再断言 `--purge` 删掉它。修完立刻证明该行为**确实实现了**（安装器日志 `[remove( …\.deepseek\cache`）——也就是说这条断言过去既没保护代码、也没保护"`--purge` 会清缓存"这个文档承诺 |
 | `test-memory.mjs` 的自指式期望（`navSection.length <= MAX_TOTAL_MEMORY_CHARS`，常量从被测模块 import；`HOOK_SCHEMA_VERSION > 0`） | ❌ 未做 | 改大常量即可让断言永远成立。登记在 §7 |
 | `engine-probe.mjs` 的 ground truth 指向**某个私有 vault**，与 `testing.md` 声称的"合成夹具探针"不符 ⇒ 真实语料结论在别的机器与 CI 上不可复现 | ❌ 未做 | 登记在 §7（需要一次"夹具化 ground truth"的设计） |
 | 脆弱断言：47 处 `includes('中文文案')`、无锚点魔法数（`posture.length === 9`、`r.files === 5`、`assert 31`） | ❌ 未做 | 登记在 §7（属"改文案即红"的维护成本，非缺陷） |
@@ -102,7 +105,7 @@ node scripts/check-bundle-freshness.mjs   # main.js 是否是当前源码的构�
 
 ## 5. 刻意**没有**改的东西
 
-- **版本号**：仍是 0.7.5。0.7.5 已发布，本轮改动进入 `CHANGELOG.md` 的 `[Unreleased]`；发版（改五处版本号 + 打 tag）留给维护者。
+- **版本号**：仍是 0.7.5。0.7.5 已发布，本轮改动进入 `CHANGELOG.md` 的 `[Unreleased(`；发版（改五处版本号 + 打 tag）留给维护者。
 - **审查报告本身**：`maintainability-review-2026-09-11.md` 是**按当时 HEAD 写成的只读审计**，不追改。它的结论被本台账取代的部分，以本台账为准。
 - **`docs/changelog.md` 里已改名的模块引用（P2-4）**：这是**历史记录**，追改历史条目会让「为什么变成现在这样」失真；应当在新条目里说明改名（本轮已在新章节写明）。
 - **`dsh/preset` 与 `dsh/host` 的 6 处已知偏离**：它们多数是**结构性的**（宿主侧不能 import，必须用注入的 `zstdDecompressSync`；preset 侧有完整实现而宿主侧是薄封装）。所以登记理由而不是强行合并——**先把「静默漂移」变成「显式偏离」**，去重是下一步的独立工作。

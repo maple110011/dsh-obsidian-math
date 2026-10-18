@@ -1,6 +1,9 @@
 # 可维护性审查（重点：agent 维护）
 
-> **性质**：一次只读的维护性审查。**不是**功能评估，也**不是**缺陷审计（安全类缺陷见 [`project-assessment-2026-09-10.md`](project-assessment-2026-09-10.md)）。
+> 类型：historical（一次性可维护性审计快照，只读）
+> 状态：historical —— 成文于 2026-09-11；当前状态与开放项以 [`../README.md`((../README.md) 指向的文档为准。
+
+> **性质**：一次只读的维护性审查。**不是**功能评估，也**不是**缺陷审计（安全类缺陷见 [`project-assessment-2026-09-10.md`((project-assessment-2026-09-10.md)）。
 > **审查对象**：仓库结构 + 架构 + 验证网 + 文档面，判据是「**换一个 agent 接手，能不能低成本、低风险地正确改一处代码**」。
 > **状态**：`status: review` · 一次性快照（2026-09-11）· 结论绑定版本 **0.7.5**（`package.json` / `manifest.json` / `package-lock.json` / `versions.json` / `CHANGELOG.md` 五处一致）。
 > **方法**：全部结论都在本机复现过；区分「实测」与「推断」，实测附命令。审查期间未修改仓库内容（`git status` 干净）。
@@ -90,7 +93,7 @@ function resolveAllowedRoot(requested) {
 
 本次审查中，仅仅**读取**该文件，harness 就把它作为 *"Additional instructions from: dsh-obsidian-math\dsh\templates\AGENTS.md"* 注入进了我的上下文——约 200 行、约 15K 字符的 agent 人设协议。该协议里还包含与仓库维护**直接冲突**的硬约束：
 
-> 「**永不申请权限升级**：遇到 `[sandbox: file access denied ...]` 即视为禁止——停止重试，报告原因，不要使用 `sandbox_permissions`。」
+> 「**永不申请权限升级**：遇到 `[sandbox: file access denied ...(` 即视为禁止——停止重试，报告原因，不要使用 `sandbox_permissions`。」
 
 一个正在维护本仓库的 agent，会因此被一份"教学内容"告知不要去申请它可能需要的沙箱权限。
 
@@ -105,21 +108,21 @@ function resolveAllowedRoot(requested) {
 **证据（实测）**：`npm test` 退出码 1，停在第 5 个门禁：
 
 ```
-[ok] ... (232/232)
+[ok( ... (232/232)
 panel-routes: 30/30 checks passed
-[FAIL] harness: spawn EPERM
+[FAIL( harness: spawn EPERM
 __CHECKS__ 6/7
 panel-auth-e2e: 1 FAILED
 ```
 
-根因是**沙箱边界，不是代码缺陷**：`scripts/test-panel-auth.mjs:62` 用 `spawn(..., { stdio: ['ignore','pipe','pipe'] })` 起真实 dsh，受限模式下带管道的 stdio 被拒（EPERM）。同理 `dsh/client-panel/build-client.mjs` 因 esbuild 需要 spawn 服务进程而失败。**这不是产品 bug**——我逐条验证过，被中断的那些门禁单独跑全部通过（见 §5）。
+根因是**沙箱边界，不是代码缺陷**：`scripts/test-panel-auth.mjs:62` 用 `spawn(..., { stdio: ['ignore','pipe','pipe'( })` 起真实 dsh，受限模式下带管道的 stdio 被拒（EPERM）。同理 `dsh/client-panel/build-client.mjs` 因 esbuild 需要 spawn 服务进程而失败。**这不是产品 bug**——我逐条验证过，被中断的那些门禁单独跑全部通过（见 §5）。
 
 **关键证据：这条约束仓库里早就知道，而且已经在一处修好了，只是没修另外两处。** `scripts/test-installer.mjs:11-13` 写着：
 
 ```js
 // Inherit stdio instead of piping: sandboxed CI environments may forbid
 // capturing a child process's output through anonymous pipes.
-const run = (args) => spawnSync(process.execPath, [installer, ...args], { stdio: ['ignore', 'inherit', 'inherit'] });
+const run = (args) => spawnSync(process.execPath, [installer, ...args(, { stdio: ['ignore', 'inherit', 'inherit'( });
 ```
 
 也就是说 `test-installer.mjs` 刻意用 `inherit` 规避了它，**因此它在同一个沙箱里跑绿**（实测 `installer: all checks passed`）；而同仓库的 `test-panel-auth.mjs:62`（`pipe`）与 `check-doc-consistency.mjs:36`（`execFileSync` 默认管道）没有这样做，于是双双 EPERM。这不是"环境不行"，是**同一个已知约束的应用不一致**——而且不一致的方向恰好是"坏的那一处会报出 18 条假漂移"。
@@ -271,7 +274,7 @@ readCaptureState        preset      | host
 
 ### P1-6 · frontmatter 有 6 个各自为政的解析器；"单一事实源"只覆盖了 hook 块
 
-**证据**：同一个 frontmatter 正则 `/^---\r?\n([\s\S]*?)\r?\n---/` 在全仓库被复制 **10 次以上**，分布在 6 个独立的解析实现里：
+**证据**：同一个 frontmatter 正则 `/^---\r?\n([\s\S(*?)\r?\n---/` 在全仓库被复制 **10 次以上**，分布在 6 个独立的解析实现里：
 
 ```
 dsh/preset/hook-frontmatter.mjs:20      ← 自称 "single source of truth"
@@ -364,7 +367,7 @@ dsh/host/memory-admin.mjs:89, 413
 
 - **verified→权重阶梯有 3 套**：`note-tools.mjs:493` `{1, .75, .5}`、`note-tools.mjs:566` `{1, .92, .84}`、`math-memory.mjs:1446` `{1, .66, .33}`。同一个"验证等级如何影响排序"的概念，三个地方三个答案。
 - **capture-policy 默认值有 4 处**：`math-memory.mjs:759`、`memory-admin.mjs:846`、`math-memory-panel.mjs:108`、`dsh/templates/capture-policy.md:2-5`。这正是 P1-1 那个错误默认值的温床。
-- **vault 根解析有 4 处、优先级还不同**：`note-tools.mjs:88-99` 的 `resolveWorkspaceRoot` 自称单一来源，但 `math-memory-panel.mjs:92`、`math-memory-workspace.mjs:15`、`math-memory.mjs:2229+2323` 各自又实现了一遍，且**优先级不一致**——这一条在 [`project-assessment-2026-09-10.md`](project-assessment-2026-09-10.md) 里就被点名为 High，**至今未修**。
+- **vault 根解析有 4 处、优先级还不同**：`note-tools.mjs:88-99` 的 `resolveWorkspaceRoot` 自称单一来源，但 `math-memory-panel.mjs:92`、`math-memory-workspace.mjs:15`、`math-memory.mjs:2229+2323` 各自又实现了一遍，且**优先级不一致**——这一条在 [`project-assessment-2026-09-10.md`((project-assessment-2026-09-10.md) 里就被点名为 High，**至今未修**。
 - **脚手架文件集合 `{index.md, _README.md}` 有三份**（`math-memory.mjs:105`、`:728`、`note-tools.mjs:602`，最后一份还是死代码）。
 - **本地日期格式化函数有 5 份副本。**
 
@@ -529,7 +532,7 @@ node dsh/client-panel/build-client.mjs  # 崩溃：esbuild spawn EPERM（沙箱�
 
 ## 6. 本次审查的边界（存疑与未覆盖）
 
-- **本次审查包含一条安全发现（P0-0）**，但它不在原定范围内：它是在核查"测试是否真的验证了它声称的边界"时撞上的。除此之外**不做安全结论**——安全缺陷另见 [`project-assessment-2026-09-10.md`](project-assessment-2026-09-10.md)，本次**未复测**该评估声称已修的那些项（只发现 P0-1 的修复是条件性的）。
+- **本次审查包含一条安全发现（P0-0）**，但它不在原定范围内：它是在核查"测试是否真的验证了它声称的边界"时撞上的。除此之外**不做安全结论**——安全缺陷另见 [`project-assessment-2026-09-10.md`((project-assessment-2026-09-10.md)，本次**未复测**该评估声称已修的那些项（只发现 P0-1 的修复是条件性的）。
 - **未做 live 验收**：没有部署、没有触碰真实 vault、没有跑 `qa:e2e`（烧真实 token）。审查期间对代码/产物的写操作只有 `build-obsidian.mjs`（重建结果字节相同）与一次失败的 `build-client.mjs`（未写入）；另有一次误操作的工作区还原，见本节末两条。结束时 `git status` 干净。
 - **两处 EPERM 是环境结论，不是代码结论**。在普通 shell（非受限沙箱）下 `npm test` 预期为绿——我通过逐条复现验证了这一点，但**没有**在一个非受限 shell 里整链跑过一次。
 - **未深入覆盖**：`literature/` 子系统（20 篇、56 MB、`.raw` 可复现性）、`scripts/lit-import.mjs`、`dsh/profile/*` 的 dsh 版本耦合细节。`main.template.js` 的呈现层逻辑只做了结构性判读，未逐函数审查。
