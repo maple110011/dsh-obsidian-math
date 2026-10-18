@@ -15,8 +15,8 @@
 ### 改动
 
 - **handoff 拆分**：`docs/handoff.md` **871 → 139 行**。§4 的 **121 条陷阱**整体搬到 [`traps.md`](traps.md)（编号 1..121 不变，marker 行 `> 陷阱条数：121` 随文件走；`check-doc-counts` 的真值来源改读该文件）；§7 拆成 [`backlog.md`](backlog.md)（**53 条**开放/待决/观察项，唯一权威的未做清单）与 [`handoff-section7-done-2026-10-18.md`](handoff-section7-done-2026-10-18.md)（**56 条**已完成/已关闭行，原文只读存档）。handoff 的 §4/§7 只留指针；历史行只搬家、不改写。
-- **changelog 按季切分**：`docs/changelog.md` **600,630 B / 5,029 行 → 127,566 B**（2026-10 起 + 索引）；2026-08～09 的 152 条历史条目整体移到 [`changelog-2026-Q3.md`](changelog-2026-Q3.md)（只读，相对链接随文件位置重写）。后续按同一规则每季度切一次。
-- **一次性评估归档**：`maintainability-review` / `maintainability-fixes`（2026-09-11）、`user-visible-changes`（2026-09-26）、`drag-drop-design`（2026-09-21）、`drag-to-mention-progress`（2026-09-25）移入 `docs/archive/`，各自补「类型 / 状态」头；全仓 10 条相对链接与 `docs/README.md` 的索引/归档表同步。`docs` 顶层从 33 份降到 28 份。
+- **changelog 按季切分**：`docs/changelog.md` **600,630 B / 5,029 行 → 约 130 KB（含本节）**；2026-08～09 的 152 条历史条目整体移到 [`changelog-2026-Q3.md`](changelog-2026-Q3.md)（只读，相对链接随文件位置重写）。后续按同一规则每季度切一次。
+- **一次性评估归档**：`maintainability-review` / `maintainability-fixes`（2026-09-11）、`user-visible-changes`（2026-09-26）、`drag-drop-design`（2026-09-21）、`drag-to-mention-progress`（2026-09-25）移入 `docs/archive/`，各自补「类型 / 状态」头；全仓 **15 条**相对链接与 `docs/README.md` 的索引/归档表同步。`docs/` 顶层净减少 1 份（34 → 33）：移出 5 份一次性评估，新增 4 份有类型的入口/记录文件（`traps.md` / `backlog.md` / `handoff-section7-done-…` / `changelog-2026-Q3.md`）。
 - **门禁与索引**：`check-doc-counts.mjs` 的陷阱真值改读 `docs/traps.md`（§4 标题与 marker 行保留，旧「陷阱 N」引用不受影响）；`check-rename.mjs` 给新的历史分段/存档文件补 `HISTORICAL` / `MOVED_ALLOW` 理由；`docs/README.md`、`AGENTS.md`、`ARCHITECTURE.md` 的入口与计数说明同步。
 - 第一批条目末尾写的「未做（第二批）」已完成；该条保留原文作为当时记录。
 
