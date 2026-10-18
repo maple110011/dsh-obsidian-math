@@ -149,8 +149,7 @@ for (const file of candidates) {
 //     **完全起不来**。
 //   · **缺失（更隐蔽）**：修好重复之后，安装器改为把行追加到 `cordis.patch.yml`，但插件每次启动
 //     都用内嵌副本重写 `notes-assistant.patch.yml`，而 `cordis.patch.yml` 不参与 `--patch` 启动
-//     路径 ⇒ 包在 `node_modules` 里、却没有任何 loader 挂载它：拖拽接住了、`/mention` 回 204，
-//     页面里却没有接收方，路径静默丢失。
+//     路径 ⇒ 包在 `node_modules` 里、却没有任何 loader 挂载它：页面里没有记忆面板的客户端半个。
 // 所以这里钉的性质是"**恰好一次**"：零次是静默失效，两次是启动硬失败。
 {
   const { CLIENT_INSERT_ID, CLIENT_PKG, OVERLAY_FILE } = await import('../dsh/client-panel/install-into-profile.mjs');
@@ -176,8 +175,7 @@ for (const file of candidates) {
   // 的架构上 —— 而那个架构本身就是那个真实故障：安装器把行追加到 `cordis.patch.yml`，可 Obsidian
   // 插件在**每次启动服务时**都用内嵌副本重写 `notes-assistant.patch.yml`（`buildNotesAssistantPatch`），
   // 而 `cordis.patch.yml` 根本不参与 `--patch` 那条启动路径。于是包躺在 `node_modules` 里、
-  // **界面里没有任何 loader 挂载它**：拖拽被接住、`/mention` 回 204，但页面既没有
-  // `window.__dshMentionInsert`、也没人订阅 `/mention-stream`，路径全部掉进队列后消失。
+  // **界面里没有任何 loader 挂载它**，记忆面板的客户端半个从未被加载。
   //
   // 修法是把这一行写进**权威 overlay 源文件**（`dsh/profile/${OVERLAY_FILE}`，由 build 内嵌进
   // `main.js`，每次启动重写时自然带上），安装器只剩"装包 + 校验行在"。所以现在正确的性质不是
@@ -187,7 +185,7 @@ for (const file of candidates) {
   check(`客户端半个的 loader 行在所有 patch 层里恰好出现一次（id=${CLIENT_INSERT_ID}）`,
     occurrences === 1,
     occurrences === 0
-      ? '一次都没有 —— 拖拽引用在页面里将没有接收方（包会被装进 node_modules，但无人挂载）'
+      ? '一次都没有 —— 记忆面板的客户端半个将不会加载（包会被装进 node_modules，但无人挂载）'
       : occurrences > 1
         ? `出现 ${occurrences} 次 —— 会导致 duplicate loader entry id，整个 profile 起不来`
         : `挂在 dsh/profile/${OVERLAY_FILE}`);

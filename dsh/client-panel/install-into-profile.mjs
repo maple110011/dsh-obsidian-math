@@ -1,7 +1,7 @@
 // dsh/client-panel/install-into-profile.mjs — 把记忆面板的**客户端半个**装进一个 dsh web profile。
 //
 // 面板 = 宿主半（`host/math-memory-panel.mjs`：`/memory-panel/*` 路由）+ 客户端半
-// （`lib/client.js`：Settings 面板 + **拖拽引用**）。本脚本装的是**包**：把宿主入口
+// （`lib/client.js`：Settings 面板）。本脚本装的是**包**：把宿主入口
 // `dsh/host/index.mjs` 的**相对 import 传递闭包**按同样的目录深度铺进
 // `profile/node_modules/@dsh-math-memory/client-ui-memory-panel/`（`host/`、`preset/`、
 // `profile/`），然后**校验**那一行 loader 确实挂在权威 overlay 上（见 `OVERLAY_FILE`：
@@ -15,8 +15,8 @@
 // 真的 `import()` 一次产物来守。
 //
 // ⚠️ **两个 profile 都需要它**（2026-09-21 踩到）：`web` profile 走这条路是为了 3080 的记忆面板；
-// 而 **Obsidian 侧栏跑的 `notes-assistant` profile 默认只有宿主半个** —— 于是"从文件树拖一篇笔记
-// 进输入框"这个功能在**侧栏里根本不加载**（代码对、也测过，但没被装上）。现在 `dsh/install.mjs`
+// 而 **Obsidian 侧栏跑的 `notes-assistant` profile 默认只有宿主半个** —— 于是记忆面板在**侧栏里
+// 根本不加载**（代码对、也测过，但没被装上）。现在 `dsh/install.mjs`
 // 与 `scripts/deploy-local.mjs` 都会调用本模块导出的函数，把这一步固化进安装路径。
 //
 // ⚠️ **"装包"与"挂行"是两件事，必须分开做**：`web` profile 的行在它自己的 `cordis.patch.yml` 里
@@ -113,9 +113,8 @@ export const CLIENT_INSERT_ID = INSERT_ID;
  *     （启动命令是 `dsh --profile notes-assistant --patch …/notes-assistant.patch.yml`），
  *     而且它同样会被内嵌模板覆盖。
  *
- * 本模块原先正是追加到 `cordis.patch.yml`，于是"装好了包、却没有任何 loader 挂载它"：拖拽能接住、
- * `/mention` 也回 204，但页面里既没有 `window.__dshMentionInsert`、也没有人订阅 `/mention-stream`，
- * 路径全部掉进队列。**唯一可行的形状是把行写进 repo 源文件**（`dsh/profile/notes-assistant.patch.yml`
+ * 本模块原先正是追加到 `cordis.patch.yml`，于是"装好了包、却没有任何 loader 挂载它"：页面里
+ * 没有记忆面板的客户端半个，那一行形同虚设。**唯一可行的形状是把行写进 repo 源文件**（`dsh/profile/notes-assistant.patch.yml`
  * → 由 build 内嵌进 `main.js` → 每次启动重写时自然带上），而本模块只负责**把包装进 node_modules**
  * 并**校验那一行确实在**。
  */
@@ -228,7 +227,7 @@ export function installClientIntoProfile(profileHome, opts = {}) {
   // the decision can be made up front. The two branches keep their distinct rules:
   //   · overlay layer: this module does NOT write it, so a missing row is an error (the authoritative
   //     overlay is regenerated from the plugin's embedded copy, and "package present, row absent" is the
-  //     silent-failure shape that killed drag-to-mention);
+  //     silent-failure shape that once kept the client half unloaded);
   //   · the profile's own layer: insert, but only when no OTHER package already claims the id.
   const earlyRowRe = new RegExp(`^\\s*-\\s*id:\\s*['"]?${INSERT_ID}['"]?\\s*$`, "m");
   const earlyHasRow = earlyRowRe.test(readFileSync(rowLayerPath, "utf8"));
@@ -237,7 +236,7 @@ export function installClientIntoProfile(profileHome, opts = {}) {
       result.error =
         `${OVERLAY_FILE} 里没有 id "${INSERT_ID}" 的 loader 行：${overlayPath}。` +
         `该行必须来自仓库源 dsh/profile/${OVERLAY_FILE}（由 build 内嵌进 main.js）；` +
-        `只装包不挂行 = 拖拽引用在页面里没有接收方。`;
+        `只装包不挂行 = 记忆面板在页面里根本不会加载。`;
       log(result.error);
       return result;
     }

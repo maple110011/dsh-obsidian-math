@@ -15,7 +15,7 @@
 //   · with no bundle  → the overlay is byte-identical to the embedded copy (nothing stripped);
 //   · with the bundle → the two rows are gone, and everything else is unchanged;
 //   · the `math-memory-client-panel` row SURVIVES in both cases (the client package is installed
-//     separately and is not part of the bundle's patch — dropping it would silently kill drag-to-mention);
+//     separately and is not part of the bundle's patch — dropping it would silently kill the memory panel);
 //   · the result still parses as YAML in both cases;
 //   · missing/out-of-order markers FAIL SAFE (text returned unchanged) rather than half-stripping.
 import { readFileSync } from 'node:fs';
@@ -136,7 +136,7 @@ check('...and the markers themselves are removed too (no dangling comments)',
 // ── 3. what must SURVIVE, because nothing else declares it ──────────────────────────────────────
 check('the client-panel row SURVIVES (its package is installed separately, not by the bundle)',
   withBundle.includes("name: '@dsh-math-memory/client-ui-memory-panel'"),
-  withBundle.includes('math-memory-client-panel') ? '' : 'ROW LOST — drag-to-mention would break');
+  withBundle.includes('math-memory-client-panel') ? '' : 'ROW LOST — the memory panel would vanish');
 check('...and it is still inside an `insert:` list',
   /- insert:/.test(withBundle) && withBundle.includes('math-memory-client-panel'));
 

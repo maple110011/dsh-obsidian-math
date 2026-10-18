@@ -101,8 +101,8 @@ const check = (label, cond, detail = '') => {
 
 // 0c. A missing CLIENT half must not be reported as success.
 //
-// The client half is the user-visible part (the memory panel; the receiver that turns a dragged
-// note into an `@reference`). Both install routes used to `try { … } catch { log(…) }` and then print
+// The client half is the user-visible part (the memory panel). Both install routes used to
+// `try { … } catch { log(…) }` and then print
 // `Done` with exit 0, so the panel could be absent while every signal said the install worked — the
 // repo's recurring "success by exit code instead of by structure" (traps 44 / 89).
 //
@@ -653,12 +653,12 @@ const driftPairs = [
 for (const [installed, source] of driftPairs) {
   check('no drift ' + installed, readFileSync(installed, 'utf8') === readFileSync(source, 'utf8'));
 }
-// The memory panel's BROWSER half (drag-to-mention) must be mounted by the
+// The memory panel's BROWSER half must be mounted by the
 // authoritative overlay, and its package must be installed. 2026-09-21 real
 // failure: the installer only APPENDED the loader row at install time, but the
 // plugin regenerates `notes-assistant.patch.yml` from its embedded copy at every
-// service start — so the row was gone by the next boot, the sidebar received the
-// drop, POSTed the path, got 204, and nothing was listening. The row now lives in
+// service start — so the row was gone by the next boot and the memory panel
+// never loaded. The row now lives in
 // `dsh/profile/notes-assistant.patch.yml` (asserted above as byte-identical) and
 // the installer is only allowed to INSTALL THE PACKAGE.
 {

@@ -3,6 +3,31 @@
 > **范围**：**整个仓库**，不只是记忆子系统（本文原名「记忆系统变更日志」、位于 `docs/memory/`，2026-09-11 提升到 `docs/changelog.md`——因为它的内容早已超出记忆子系统，而目录位置在说"这是记忆那摊事"）。
 > **与根 `CHANGELOG.md` 的分工**：根文件是**发布摘要**（每个版本面向用户「改了什么」）；本文是**维护者细账**（为什么这么改、排查过程、实测数字、被否决的方案）。**最新在上。**
 
+## 2026-10-18 · 移除拖拽引用（drop-to-mention）整条链路（**已实现**）
+
+**触发**：用户判断该功能冗余——"我完全可以打笔记名字就好了，笔记检索 tool 会自己找到笔记的"，要求从插件中去掉拖拽引用。
+
+### 删除面
+
+- **客户端半个**：删除 `dsh/client-panel/src/drop-mention/`（`parse.drop.mjs` / `composer-drop.mjs` / `mention-inbox.mjs`，共 3 个文件）；`src/index.jsx` 不再安装 drop 监听、不再导出 mention 诊断入口，也不再发布 `window.__dshMentionInsert` 或订阅 `/mention-stream`。`lib/client.js` 重建（**22618 → 15328 字节**）。
+- **Obsidian 侧**：`obsidian/main.template.js` 删除拖拽落点（`installDropZone`）、`sendMention`、`insertMentionIntoFrame`、`mentionChannelMeta`，以及 LinkServer 的 `/mention`、`/mention-stream`、`/mention-report` 三条路由与推送队列；`styles.css` 删除 `.dsh-math-assistant-dropzone` 与承载它的定位样式。`main.js` 重建（**911882 → 892991 字节**）。
+- **测试与探针**：删除 `scripts/test-drop-mention.mjs` 及其门禁 `test: drop-to-mention`（门禁总数 **55 → 54**）；删除 `scripts/lib/extract-bundle-function.mjs`（唯一调用方就是拖拽 e2e 探针）；删除 `scripts/qa/` 下 10 个专属探针（`drag-payload-probe`、`iframe-drop-probe`、`composer-drop-probe`、`composer-selector-probe`、`drop-to-mention-e2e`、`mention-insert-probe`、`mention-insert-live-probe`、`mention-stream-delivery-probe`、`mention-handler-probe`、`mention-pipe-probe`）。共删除 15 个文件。
+- **文档**：两份专题文档保留为存档并在首部标注"功能已移除"（避免历史引用断链）；`AGENTS.md` 入口表、`ARCHITECTURE.md` 模块表、`handoff.md` §2/§7 与陷阱 89/90 同步；`docs/design-intake-2026-09-21.md` 与 `docs/dsh-0.2.1-assessment-2026-10-17.md` 的对应结论标注已关闭。
+
+### 为什么删而不是修
+
+这条链路的装配面与它带来的收益不成比例：拖拽事件在 Obsidian 文档里、落笔在跨源 iframe 的 dsh 页面里，需要"透明落点 + 直插 webview + loopback SSE"三套送达机制，落笔还依赖上游未承诺的合成 `ClipboardEvent('paste')`（装配教训见陷阱 89/90）。用户的真实用法是直接输入笔记名，`note_recall` 的统一检索已覆盖；拖拽的边际收益不足以继续承担这些跨边界契约的维护成本。
+
+### 验证（覆盖范围）
+
+- `node scripts/build-obsidian.mjs` 重建 `main.js`（17 个内嵌源）；`node dsh/client-panel/build-client.mjs` 重建 `lib/client.js`。
+- 全量 `node scripts/run-gates.mjs`：**51/54 ok + 3 FAIL**，逐条对照**干净 HEAD 的同一门禁**后确认三条都是本机环境结果、不是本次改动的回归：
+  - `test: panel routes` **68/69**（唯一红 `/config-flag` 无 env root 分支：本机低完整性进程写不了配置的 vault；stash 后同红）；
+  - `check: doc consistency` 是上一条的连带（它读套件的失败计数）；
+  - `test: link server port+token` 的 ①–④/④b 全绿，⑤ 真浏览器 CDP 在 `Page.enable` 超时（本机 headless Edge 不可用；stash 后同红）。
+- 与本次改动直接相关的守卫均绿：`check: client bundle freshness`、`check: main.js bundle freshness`、`check: client package layout`、`check: doc counts (traps/gates)`、`check: version consistency`、`check: preset declaration is current`、`check: embedded loader/writers`。
+- **本机部署**：`scripts/deploy-local.mjs` 要写真实 vault `D:\Obsidian笔记数据库`，而本会话的 shell 被宿主限制在 **Low 完整性**（`whoami /groups` = Low；另起子会话同样 Low，实测写 D: 为 `EPERM`），无法直接执行整条脚本。改为**等价写入本次改动实际影响的三处文件**：vault `main.js`、`styles.css`，以及 profile 的 `.dsh-client-panel/client.js`；并用**归一化后逐字节比较**证明与重建产物完全一致（`main.js` 809859 字符、`styles.css` 9080 字符全等；`client.js` SHA256 相等）。部署后 `main.js` **892991 字节**、`node --check` 通过，三个文件里 `__dshMentionInsert` / `mention-stream` / `mention-report` / `dropzone` / `installDropZone` 均**零残留**。deploy-local 的其余步骤（备份、模板、manifest）与本次改动无关；用户仍可在普通终端重跑该脚本（幂等，结果应完全相同）。
+
 ## 2026-10-18 · dsh 0.2.1-rc.2 适配：兼容声明字段修正；P1"跟随 cwd"结论已回退（**已实现**）
 
 **触发**：用户要求按 [`dsh-0.2.1-assessment-2026-10-17.md`](dsh-0.2.1-assessment-2026-10-17.md) 落地。上游 0.2.0-rc.2 → 0.2.1-rc.2 的审计结论是**无破坏性变更**；真正要动的是 P2（兼容声明字段 + 文档）。

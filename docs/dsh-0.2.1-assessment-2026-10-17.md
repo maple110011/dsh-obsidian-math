@@ -124,6 +124,9 @@
 
 ## 5. 观察项：拖拽引用（drop-to-mention）与 0.2.1 的输入框改动
 
+> **⚠️ 已关闭（2026-10-18）**：拖拽引用功能已按用户决定整体移除，本节观察项不再需要人工回归；
+> 下文保留为当时的评估记录，代码引用（`drop-mention/composer-drop.mjs`）已不存在。
+
 0.2.1 对输入框做了多项改动（命令与参数边界、新会话预填、恢复草稿/切换工作区保留文件、目录、会话引用）。插件的拖拽落笔依赖两个**未被上游承诺的** DOM 事实：`[contenteditable="true"]` 是唯一输入面；宿主 composer 自己消费合成的 `ClipboardEvent('paste')`（`dsh/client-panel/src/drop-mention/composer-drop.mjs:106-128`）。
 
 - 静态核对未发现破坏点（0.2.1 的 `dsh-client-ui-conversation` 仍有 28 处 `contenteditable`、含 `insertFromPaste` 分支），但这条路径没有 CI 级保护（e2e 探针按需才跑），"合成 paste 仍被消费"没有真宿主证据。

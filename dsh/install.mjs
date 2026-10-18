@@ -909,8 +909,8 @@ function nativeInstall(options, dshHome) {
  * Stage the memory panel's CLIENT half and report whether it really landed.
  *
  * WHY THIS IS ONE FUNCTION WITH A POSTCONDITION (M3, 2026-09-26). This is the user-visible half of
- * the feature — without it there is no memory panel and dragging a note into the composer does
- * nothing — yet BOTH install routes used to `try { … } catch { log(…) }` and then report success.
+ * the feature — without it there is no memory panel — yet BOTH install routes used to
+ * `try { … } catch { log(…) }` and then report success.
  * The command therefore printed `Done` and exited 0 while the panel was simply absent, which is the
  * exact shape the repo keeps being bitten by: success by exit code instead of by structure
  * (trap 44 "写完就当成功", trap 89 "包装进了 node_modules 却没有任何 loader 挂载它").
@@ -1223,8 +1223,8 @@ async function directInstallProfile(options, dshHome) {
       ? `[dry-run] would write ${join(body.root, name)}`
       : `[write] ${join(body.root, name)}`);
   }
-  // 客户端半个（记忆面板的 Settings 面板 + **拖拽引用**）。以前只有 `web` profile 装它，于是
-  // Obsidian 侧栏（notes-assistant）里"从文件树拖一篇笔记进输入框"根本不加载 —— 代码对、也测过，
+  // 客户端半个（记忆面板的 Settings 面板）。以前只有 `web` profile 装它，于是
+  // Obsidian 侧栏（notes-assistant）里记忆面板根本不加载 —— 代码对、也测过，
   // 但没被装上（2026-09-21 发现）。这一步让安装路径自己负责，而不是靠手工跑另一个脚本。
   const clientStaged = stageClientHalf(options, profileRoot);
   // Postcondition: everything the manifest is about to claim must exist on disk.

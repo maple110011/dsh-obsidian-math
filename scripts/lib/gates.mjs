@@ -135,11 +135,6 @@ export const GATES = [
   // 最后一段用带 cache-busting 的 in-process `import()` 直接调**真的** `dsh/host/index.mjs`
   // （`apply` 有模块级 `mounted` 旗标，同进程一份实例只能跑一个场景），无需启动 dsh。
   { name: 'test: channel ownership anchor', args: ['scripts/test-channel-owner.mjs'] },
-  // 「从 Obsidian 文件树拖一篇笔记进输入框」：载荷解析（每条拒绝条件都对应一个 if）+
-  // DOM 接线（该不该 preventDefault、什么时候放行、落点、提示自愈、幂等与清理）。
-  // **它跑的是 dsh/client-panel/lib/client.js 这个真产物**（用宿主的 ModuleLoader 协议求值），
-  // 所以"改了源码忘了重建 bundle"会在这里红，而不是等用户发现功能不存在。
-  { name: 'test: drop-to-mention', args: ['scripts/test-drop-mention.mjs'] },
   // 「新建会话」真的能建出来吗：preset 字段漂移（persona 的 text→prefix）会让每次建会话
   // 都以 HTTP 200 + ok:false 失败，而 UI 只写一行 console.warn ——零 token，需要本机 dsh，
   // 否则按设计 SKIP（见 scripts/test-agent-preset.mjs 与 handoff.md 坑 70）。
