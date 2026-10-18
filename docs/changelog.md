@@ -3,32 +3,35 @@
 > **范围**：**整个仓库**，不只是记忆子系统（本文原名「记忆系统变更日志」、位于 `docs/memory/`，2026-09-11 提升到 `docs/changelog.md`——因为它的内容早已超出记忆子系统，而目录位置在说"这是记忆那摊事"）。
 > **与根 `CHANGELOG.md` 的分工**：根文件是**发布摘要**（每个版本面向用户「改了什么」）；本文是**维护者细账**（为什么这么改、排查过程、实测数字、被否决的方案）。**最新在上。**
 
-## 2026-10-18 · dsh 0.2.1-rc.2 适配：可变 cwd 锚点 + 声明字段修正（**已实现**）
+## 2026-10-18 · dsh 0.2.1-rc.2 适配：兼容声明字段修正；P1"跟随 cwd"结论已回退（**已实现**）
 
-**触发**：用户要求按 [`dsh-0.2.1-assessment-2026-10-17.md`](dsh-0.2.1-assessment-2026-10-17.md) 的建议落地。上游 0.2.0-rc.2 → 0.2.1-rc.2 的审计结论（四份 `._dsh021-assessment/` findings）是：**无破坏性变更**；唯一 P1 是 `working_directory`/`cd` 引入的可变会话目录，另两处 P2 是兼容声明字段与文档。
+**触发**：用户要求按 [`dsh-0.2.1-assessment-2026-10-17.md`](dsh-0.2.1-assessment-2026-10-17.md) 落地。上游 0.2.0-rc.2 → 0.2.1-rc.2 的审计结论是**无破坏性变更**；真正要动的是 P2（兼容声明字段 + 文档）。
 
-### 改动三项
+### 落地：P2 兼容声明
 
-1. **P1（行为修复，`note-tools.mjs` / `math-memory.mjs`）**：新增 `effectiveSessionCwd(ctx, agent)`——优先读 dsh 0.2.1 的可选服务 `workingDirectory` 的 session projection；读不到（0.2.0、服务缺失、抛错、相对路径）时回退 `session.header.cwd`。`vaultRootFor` 与 `math-memory.mjs` 的 `sectionForAgent` 都改用它（`math-memory` 经 `apply` 时绑定的 helper 传闭包进去，避免引擎持有 ctx）。⚠️ **历史会话日志的归属判定仍读日志头 `header.cwd`**（那是"当时"的事实），未改。证据：`dsh-working-directory/lib/index.js:30-40,76-78`；本机 0.2.1 `--dump-config` 实测 `working-directory` + `tool-working-directory` 已默认挂载（第 109-112 行）。
-2. **P2（兼容声明）**：`package.json` 的范围从嵌套 `dsh.engines.dsh` 迁到**顶层 `engines.dsh`**（0.2.1 门禁读的字段），并与 `peerDependencies` 同值保留（0.1.7–0.2.0 门禁读）；物化清单（`local-bundle.mjs`、`main.template.js`）同步写两处；`install.mjs` / `test-real-profile-accept.mjs` / `check-doc-consistency.mjs` 的取值顺序改为 engines.dsh 优先；`check-version-consistency.mjs` 与 `check-plugin-manifest-meta.mjs` 断言两字段同值。
-3. **P2（文档）**：本文件 + 根 `CHANGELOG.md`；`handoff.md` 新增陷阱 119/120、并按 0.2.1 口径更新陷阱 112；`dsh-0.2.0-adaptation.md` §4.4 更正；`installation.md` 三处"必须重启"改为"通常重启即可（0.2.1 HMR）"；评估文档标注已实施。
+`package.json` 的范围从嵌套 `dsh.engines.dsh` 迁到**顶层 `engines.dsh`**（dsh 0.2.1 门禁读的字段，且声明后忽略 peers），并与 `peerDependencies` 同值保留（0.1.7–0.2.0 门禁读）。物化清单（`local-bundle.mjs`、`main.template.js`）同步写两处；`install.mjs` / `test-real-profile-accept.mjs` / `check-doc-consistency.mjs` 的取值顺序改为 engines.dsh 优先；`check-version-consistency.mjs` 与 `check-plugin-manifest-meta.mjs` 断言两字段同值。
+
+### P1 结论修正：vault 锚点**不**跟随 `workingDirectory`（代码已回退，见陷阱 120）
+
+第一版按审计建议加了 `effectiveSessionCwd()`（优先 0.2.1 的 session projection、回退 `header.cwd`），并在 `note-tools.mjs` / `math-memory.mjs` 使用。**部署前自查发现这是错的，已整体回退**：
+
+- `session.header.cwd` 是"**会话创建时**的工作目录"，`workingDirectory` 只是"当前目录"；上游 README 明说"当前目录消失时…恢复到**原始项目**"——原始项目 = 工作区。
+- 本插件的 vault 是**工作区级**的，历史会话归属（`isVaultSessionLog`）也按日志头 `header.cwd` 判定；若跟随投影，`cd` 进 vault 子目录会把**子目录**当 vault（`.deepseek/` 找不到 ⇒ 注入退化成"未配置"），比"停在原 vault"更糟。
+- **Obsidian 模式不受影响**：侧栏启动总是注入 `DSH_OBSIDIAN_VAULT`（`obsidian/main.template.js:1689`），env 优先级高于 cwd ⇒ `cd` 不可能改变 vault。
+- 教训写进陷阱 120：下"是否跟随新状态"的结论前，先确认它属于**工作区**还是**工作区内位置**。
+
+### 文档
+
+本文件 + 根 `CHANGELOG.md`（本无用户可见变化，`[Unreleased]` 保持空）；`handoff.md` 陷阱 119（顶层 `engines.dsh`）与 120（不要跟随 `cd`），并按 0.2.1 口径更新陷阱 112；`dsh-0.2.0-adaptation.md` §4.4 更正；`installation.md` 三处"必须重启"改为"通常重启即可（0.2.1 HMR）"；评估文档 §2/§3 标注实施与修正。
 
 ### 验证（覆盖范围）
 
-- `node scripts/test-memory.mjs` → **486/486**（新增 8 条：投影优先、无服务回退、抛错回退、null/相对路径拒绝、`session.cwd` 回退、空 session）。
-- **变异验证（M121）**：把 `workingDirectory` 分支改成恒 `undefined` ⇒ `cwd: projection wins over the recorded header` **一条红（485/486，exit 1）**；恢复后 486/486 且 `git diff` 只剩预期改动。
-- **变异验证（M122）**：把 `package.json` 的 `engines.dsh` 改成 `>=0.2.0` ⇒ `check-version-consistency` 与 `check-plugin-manifest-meta` **同时红**（两值不一致）；恢复后通过。
-- `node scripts/build-obsidian.mjs` → `main.js` 914739 B；`check-bundle-freshness` **逐字节一致**。
-- **全量 `node scripts/run-gates.mjs`：49/55 ok + 1 SKIP + 5 FAIL，逐条归因后**没有代码缺陷**：
-  - **环境（本会话沙箱）**：`panel routes`（唯一红 `/config-flag` 要写真实 vault `D:\notes`，EPERM）、`installer e2e`（捕获型 `spawnSync` 管道 EPERM，干净 HEAD 上同样复现）、`agent preset mounts`（临时 home 的 `node_modules` junction 被拒 ⇒ bundle 跳过 ⇒ 2 条 404）、`link server`（第 ⑤ 条要 Chromium page target）、`panel auth`（SKIP：禁止子进程写真实 home）。
-  - **连带**：`check: doc consistency` 的 1 条红就是 `panel routes` 那条环境红；它的计数锚点（478→486）已同步更新。
-  - **用 runtime 轮的沙箱 shim 复跑两条关键套件**：`agent preset mounts` **26/26 ok**、`installer e2e` **ok**（证明红是环境而非本轮改动）。
-- 断言计数锚点按 `check-doc-consistency` 的实测更新：`test-memory` **478 → 486**（README 双语 / ARCHITECTURE / docs/memory/README / handoff 共 7 处），README 对已重录。
+- `node scripts/test-memory.mjs` → **478/478**（回退后与适配前一致；此前跟随方案的 8 条断言已删除）。
+- **变异验证（M122）**：把 `package.json` 的 `engines.dsh` 改成 `>=0.2.0` ⇒ `check-version-consistency` 与 `check-plugin-manifest-meta` **同时红**；恢复后通过。
+- `node scripts/build-obsidian.mjs` 重建 `main.js`；`check-bundle-freshness` **逐字节一致**。
+- 断言计数锚点保持 **478**（跟随方案期间曾改到 486，已全部回退）；README 对已重录。
+- 全量 `node scripts/run-gates.mjs`：**49/55 ok + 1 SKIP + 5 FAIL**，逐条归因后**无代码缺陷**——`panel routes`（唯一红 `/config-flag` 要写本机真实 vault，进程沙箱 EPERM）、`installer e2e`（捕获型 `spawnSync` 管道 EPERM，干净 HEAD 上同样复现）、`agent preset mounts`（临时 home 的 `node_modules` junction 被拒 ⇒ bundle 跳过 ⇒ 2 条 404）、`link server`（第 ⑤ 条要 Chromium page target）、`panel auth`（SKIP：禁止子进程写真实 home）；`doc consistency` 的那条红就是 `panel routes` 的连带。用 runtime 轮的沙箱 shim 复跑两条关键套件：`agent preset mounts` **26/26 ok**、`installer e2e` **ok**。
 
-### 未做 / 边界
-
-- 客户端半个的 `dsh.client.inject` 依赖同步语义、真浏览器拖拽 e2e 仍未核实（见评估文档 §7）。
-- 真实 profile 仍是 0.7.8，部署是用户动作；本轮的运行时证据来自隔离冷启动与进程内套件。
 
 ## 2026-10-16 · 0.8.2 摘要：把"写长"从风格问题变成可指认的违规（**已实现**）
 

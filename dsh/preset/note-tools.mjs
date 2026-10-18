@@ -180,49 +180,12 @@ export function resolveWorkspaceRoot(configVaultRoot, envVault, sessionCwd) {
   return resolve(raw);
 }
 
-/**
- * The session's CURRENT working directory, not the one recorded when it started.
- *
- * WHY THIS EXISTS (dsh 0.2.1, 2026-10-18). 0.2.1 added `workingDirectory`: the
- * effective directory is a session projection updated by `working-directory/change`,
- * while `session.header.cwd` deliberately keeps the ORIGINAL directory (verified in
- * `dsh-working-directory/lib/index.js:30-40,76-78` — `get()` reads the projection;
- * the header is only the projection's initial value). The `working_directory` tool
- * ships mounted by default in `dsh-base`, so a user (or the model) can `cd` mid-session.
- * Reading the header after that silently anchors the vault at the OLD directory:
- * memory injection and `note_*` keep reading/writing the previous vault with no error.
- *
- * OLDER HOSTS HAVE NO SUCH SERVICE. `ctx.get("workingDirectory")` returns undefined
- * on 0.2.0 and earlier (that accessor is the documented way to read an optional
- * service — upstream uses `ctx.get("llm")` the same way), so the recorded header
- * stays the behaviour there. The projection is only trusted when it is a non-empty
- * ABSOLUTE path: `resolveWorkspaceRoot` rejects relative values anyway, and a
- * malformed projection must not take prompt assembly down.
- *
- * @param {object|undefined} ctx - plugin context (may lack the service on old hosts).
- * @param {object|undefined} agent - `{ session }` owner of the directory.
- * @returns {string} absolute current directory, or the recorded one when unknowable.
- */
-export function effectiveSessionCwd(ctx, agent) {
-  const session = agent?.session;
-  const recorded = typeof session?.header?.cwd === "string"
+/** Resolve the vault the tools act on via resolveWorkspaceRoot. */
+function vaultRootFor(exec, config) {
+  const session = exec?.agent?.session;
+  const cwd = typeof session?.header?.cwd === "string"
     ? session.header.cwd
     : typeof session?.cwd === "string" ? session.cwd : "";
-  let current;
-  try {
-    const workingDirectory = typeof ctx?.get === "function" ? ctx.get("workingDirectory") : undefined;
-    current = workingDirectory?.get?.(session);
-  } catch {
-    return recorded; // a host whose service is unreadable must not break prompt assembly
-  }
-  return typeof current === "string" && current.trim() !== "" && isAbsolute(current)
-    ? resolve(current)
-    : recorded;
-}
-
-/** Resolve the vault the tools act on via resolveWorkspaceRoot. */
-function vaultRootFor(ctx, exec, config) {
-  const cwd = effectiveSessionCwd(ctx, exec?.agent);
   const root = resolveWorkspaceRoot(config.vaultRoot, process.env.DSH_WORKSPACE_ROOT ?? process.env.DSH_OBSIDIAN_VAULT, cwd);
   if (root === "") {
     throw new Error("note-tools: cannot determine the vault directory; set DSH_OBSIDIAN_VAULT or configure vaultRoot in the preset.");
@@ -231,7 +194,7 @@ function vaultRootFor(ctx, exec, config) {
 }
 
 async function resolveVault(ctx, exec, config) {
-  const rootPath = vaultRootFor(ctx, exec, config);
+  const rootPath = vaultRootFor(exec, config);
   const rootTarget = await ctx.fs.resolve(rootPath, { signal: exec?.signal });
   const info = await ctx.fs.stat(rootTarget, exec?.signal);
   if (info === undefined) throw new Error(`note-tools: vault root not found: ${rootPath}`);

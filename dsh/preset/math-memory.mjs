@@ -5093,13 +5093,7 @@ class MemoryEngine {
   async sectionForAgent(agent) {
     const config = this.#config;
     try {
-      // dsh 0.2.1: the CURRENT directory is a session projection (`working_directory`
-      // / `cd`), while `header.cwd` keeps the ORIGINAL one. Reading the header after a
-      // `cd` would silently keep injecting/auditing the previous vault; the helper
-      // reads the projection when the host has it and falls back on older hosts.
-      const sessionCwd = typeof this.#helpers.effectiveSessionCwd === "function"
-        ? this.#helpers.effectiveSessionCwd(agent)
-        : (agent?.session?.header?.cwd ?? agent?.session?.cwd);
+      const sessionCwd = agent?.session?.header?.cwd ?? agent?.session?.cwd;
       const vaultRoot = this.#helpers.resolveWorkspaceRoot
         ? this.#helpers.resolveWorkspaceRoot(config.vaultRoot, process.env.DSH_WORKSPACE_ROOT ?? process.env.DSH_OBSIDIAN_VAULT, sessionCwd)
         : "";
@@ -5149,10 +5143,7 @@ export async function apply(ctx, config) {
     computeDocFreq: notes.computeDocFreq,
     bm25Score: notes.bm25Score,
     computeCorpusStats: notes.computeCorpusStats,
-    resolveWorkspaceRoot: notes.resolveWorkspaceRoot,
-    // Bound to this context: the optional `workingDirectory` service lives on the
-    // plugin context, not on the session. See note-tools.mjs `effectiveSessionCwd`.
-    effectiveSessionCwd: (agent) => notes.effectiveSessionCwd(ctx, agent)
+    resolveWorkspaceRoot: notes.resolveWorkspaceRoot
   });
   ctx.on("system-prompt/assemble", async (assembly, context, next) => {
     const assembled = await next();

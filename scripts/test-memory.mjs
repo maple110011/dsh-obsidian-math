@@ -28,7 +28,6 @@ import {
   recordRetrievalStats,
   strategyGuidance,
   resolveWorkspaceRoot,
-  effectiveSessionCwd,
   strategySurface,
   strategyMoves,
   strategyRetrieve,
@@ -404,30 +403,6 @@ check('workspace: env wins over cwd', resolveWorkspaceRoot('', '/env', '/cwd') =
 check('workspace: cwd fallback', resolveWorkspaceRoot('', '', '/cwd') === resolve('/cwd'));
 check('workspace: empty when nothing set', resolveWorkspaceRoot('', '', '') === '');
 check('workspace: relative config rejected', resolveWorkspaceRoot('relative/path', '/env', '/cwd') === '');
-
-// ── 6b′. effectiveSessionCwd: dsh 0.2.1's `cd` projection must win over header.cwd ──
-// The projection is the CURRENT directory (`dsh-working-directory`); header.cwd is the
-// ORIGINAL one. Reading only the header after a mid-session `cd` silently anchors the vault
-// at the old directory (docs/dsh-0.2.1-assessment-2026-10-17.md §2). 0.2.0 has no service,
-// so the header MUST stay the fallback — these two directions are both asserted.
-const sessionOf = (cwd) => ({ session: { id: 's1', header: { cwd } } });
-const wdCtx = (value) => ({ get: (name) => (name === 'workingDirectory' ? { get: () => value } : undefined) });
-check('cwd: projection wins over the recorded header (the 0.2.1 `cd` case)',
-  effectiveSessionCwd(wdCtx('/proj/new'), sessionOf('/proj/old')) === resolve('/proj/new'));
-check('cwd: old host without the service falls back to the header',
-  effectiveSessionCwd(undefined, sessionOf('/proj/old')) === '/proj/old');
-check('cwd: ctx.get returning nothing falls back to the header',
-  effectiveSessionCwd({ get: () => undefined }, sessionOf('/proj/old')) === '/proj/old');
-check('cwd: a throwing service accessor must not break prompt assembly',
-  effectiveSessionCwd({ get: () => { throw new Error('not available'); } }, sessionOf('/proj/old')) === '/proj/old');
-check('cwd: a null projection falls back to the header',
-  effectiveSessionCwd(wdCtx(null), sessionOf('/proj/old')) === '/proj/old');
-check('cwd: a relative projection is rejected (vault roots must be absolute)',
-  effectiveSessionCwd(wdCtx('relative/dir'), sessionOf('/proj/old')) === '/proj/old');
-check('cwd: session.cwd fallback when the header has no cwd',
-  effectiveSessionCwd(undefined, { session: { cwd: '/proj/legacy' } }) === '/proj/legacy');
-check('cwd: unknowable session is empty (not a crash)',
-  effectiveSessionCwd(undefined, undefined) === '');
 
 // ── 6c. hook-frontmatter dual-load parity (ESM import vs embedded loader) ──
 // The Obsidian plugin loads hook-frontmatter.mjs by evaluating its source after

@@ -1,7 +1,7 @@
 # DSH 0.2.0 → 0.2.1-rc.2 适配评估（2026-10-17）
 
-> **状态：评估完成 → P1 + P2 已实施（2026-10-18）。** 本文件保留审计口径与证据；实施细账见
-> [`changelog.md`](changelog.md) 2026-10-18 一节，行为变更见根 [`CHANGELOG.md`](../CHANGELOG.md) 的 `[Unreleased]`。
+> **状态：评估完成 → P2 已实施（2026-10-18）；P1 的"跟随 `workingDirectory`"结论已回退（部署前自查，见 §2 修正与陷阱 120）。**
+> 本文件保留审计口径与证据；实施细账见 [`changelog.md`](changelog.md) 2026-10-18 一节。
 > **基线**：`0.2.0-rc.2`（npm `latest`，上一轮适配口径）→ **目标**：`0.2.1-rc.2`（npm `next`，本机实装）。
 > `0.2.1-rc.1` 正文自述"汇总自 `v0.2.0-rc.2` 以来的主要变更"，中间还有 `0.2.1-alpha.1…5`，故变更面 = 这 7 份 release notes。
 > **判定口径**：**破坏** = 不改就坏；**静默失效** = 不报错但功能/声明悄悄退化；**机会** = 0.2.1 新接口；**无交点** = 逐条核对后确认用不到或上游未变。
@@ -15,12 +15,12 @@
 | 结论 | 读数 |
 |---|---|
 | **破坏性变更** | **0 条** |
-| **需要动手的适配** | **已实施**：P1 × 1（可变 cwd 锚点）+ P2 × 4（声明/文档/部署/机会，其中部署仍待用户执行） |
+| **需要动手的适配** | **实际落地**：P2 × 2（兼容声明 + 文档）；P1 结论修正为**不改代码**（vault 不跟随 `cd`，见 §2）；部署仍待用户执行 |
 | **运行时回归** | **25 项检查全部 ok 或环境性 SKIP/FAIL**：真 dsh 冷启动 `agent preset mounts` **26/26**（`session/create ok:true`、`/memory-panel/state` 200）、工具 schema **22/22**、shape **11/11**（用 0.2.1 自带校验器）、安装器 **176 ok/0 fail**、`--dump-config` **1411 行 / `not found` 0 / warn 0** |
 | **不需要改的机制** | `ctx.fs` 8 法（含 `createIfAbsent`）· `defineTool` 全选项 · `system-prompt/assemble` · `settings.section` slot 与 `slots.inject/register` · `webServer.register` · `workspaceRegistry` · posture 4 条 patch 行 + `agent-preset-registry` 行 · preset 声明形状 · session 日志 V4 文件名/header · CLI spawn 参数与 token 正则 —— **全部逐条核对仍在** |
 | **npm 通道** | `latest` 仍是 `0.2.0-rc.2`；`0.2.1-rc.2` 在 `next`。**只跟 latest 的用户本轮不受影响**，本轮是给 next 通道/尝鲜用户的适配 |
 
-**一句话**：0.2.1 没有把插件弄坏；真正值得做的只有一条防御性修复（会话中途 `cd` 后记忆锚点会静默停在旧 vault），其余是"把已经失效的声明写对 + 把文档从 0.2.0 更新到 0.2.1"。
+**一句话**：0.2.1 没有把插件弄坏；真正要改的是"把已经失效的兼容声明写进它真正读的字段 + 把文档从 0.2.0 更新到 0.2.1"。原判的 P1（`cd` 后锚点停在旧 vault）经部署前复核**不是缺陷而是正确语义**——记忆是工作区级的，不能跟着瞬态当前目录走。
 
 ---
 
@@ -46,7 +46,17 @@
 
 ---
 
-## 2. P1：会话中途 `cd` 后记忆锚点静默停留在旧 vault
+## 2. P1（**结论已修正：不改代码**）：会话中途 `cd` 不改变 vault
+
+> **部署前复核修正（2026-10-18）。** 下面"建议修法"（跟随 `workingDirectory` 投影）曾在提交 `ce2e2c9` 落地，
+> **随后整体回退**。理由：`session.header.cwd` 是"**会话创建时**的工作目录"，`workingDirectory` 只是"当前目录"；
+> 上游 README 明说"当前目录消失时…恢复到**原始项目**"——原始项目 = 工作区。本插件的 vault 是**工作区级**的
+> （历史会话归属 `isVaultSessionLog` 也按日志头 `header.cwd` 判定），若跟随投影，`cd` 进 vault 子目录会把
+> **子目录**当 vault（`.deepseek/` 找不到 ⇒ 注入退化成"未配置"），`cd` 到别处更会换库——比"停在原 vault"更糟。
+> 另外 Obsidian 侧启动**总是**注入 `DSH_OBSIDIAN_VAULT`（`obsidian/main.template.js:1689`），而 env 优先级高于
+> 会话 cwd，侧栏模式根本不受 `cd` 影响。结论与教训见 [`handoff.md`](handoff.md) 陷阱 120；细节见
+> [`changelog.md`](changelog.md) 2026-10-18 一节。**下面保留原始审计文字（便于追溯第一版为什么判错），
+> 但"修法"已作废。**
 
 **上游事实（0.2.1，读码 + 本机实测）**
 
@@ -58,7 +68,7 @@
 
 **条件性**：本 preset 自己没声明 `tool-working-directory`，该工具是否真的出现在 preset agent 的工具面取决于 preset 的 realm 隔离语义（本轮未用真模型会话证实）。但修复本身是**纯增量 + 有 fallback**，成本低，建议先做。
 
-**建议修法**（**已实施 2026-10-18**；实际落点与下文方案的差异：`note-tools.mjs` 新增 `effectiveSessionCwd(ctx, agent)`，`math-memory.mjs` 经 `apply` 绑定的 helper 闭包调用它——引擎本身不持有 ctx；`host/memory-admin.mjs` 未改，因为它只用日志头 `header.cwd` 做**历史会话归属**判定，那正是该读的字段）
+**建议修法**（**已作废 2026-10-18，未保留代码**：vault 是工作区级锚点，见本节开头的修正块。原方案曾落到 `note-tools.mjs` 的 `effectiveSessionCwd()`，已随 `ce2e2c9` 之后的修正提交整体回退）
 
 1. `dsh/preset/math-memory.mjs` 的 `resolveWorkspaceRoot` / `sectionForAgent` 与 `dsh/preset/note-tools.mjs` 的 `resolveVault`：解析顺序改为
    `config.vaultRoot → DSH_WORKSPACE_ROOT / DSH_OBSIDIAN_VAULT → ctx.get("workingDirectory")?.get(session) → session.header.cwd`。
@@ -142,7 +152,7 @@
 
 ## 7. 仍未验证 / 需用户拍板
 
-1. **P1 的实际触发面**：`tool-working-directory` 是否真的出现在本 preset agent 的工具面（需要一次真会话 `cd`；或读 preset realm 语义补证）。修复可以先做，但结论要标注"条件性"。
+1. **P1 已结案（不改代码）**：vault 锚点保持 `config → env → 会话创建目录`，"跟随 `workingDirectory`"的方案已回退（§2 修正、陷阱 120）。不需要再验证 `tool-working-directory` 是否可见——即使可见，语义上也不应改变 vault。
 2. **Obsidian 实机侧栏**：本轮未启动 Obsidian、未重装真实 profile（0.7.8→0.8.2 的部署是用户动作）；面板/拖拽的实机回归待部署后做。
 3. **客户端半**：`dsh.client.inject` 的三个包名在 0.2.1 安装树中仍存在，`window.__ModuleLoader__.load({id, factory})` 产物契约也仍在（`dsh-client-modules/lib/index.js:18,463`）；但 rc.1 的"依赖同步"是否把该字段变成解析目标**未核实**，当前不下"必改"结论（详见 `._dsh021-assessment/01-upstream-client-ui.md`）。
 4. **pi-ai 模型 ID 可服务性**：需真 API 请求，按仓库纪律不擅自跑。

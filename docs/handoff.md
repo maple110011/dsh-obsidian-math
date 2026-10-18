@@ -42,7 +42,7 @@
 | **`docs/drag-to-mention-progress-2026-09-25.md`** | **拖拽引用的接续入口（未完成）**：已修好并实测证实的缺陷（客户端半个从未被加载）、**已复现但尚未判定**的那一环（页面收到了投递、草稿却为空）、四个分层探针各自的量法与最近结果、自述诊断的日志格式、夹具坑、以及"探针会改用户持久状态"的教训。**接手拖拽这件事先读它。** |
 | `obsidian/main.template.js` | Obsidian 插件源码：服务管理、LinkServer（/open + /feedback）、MemoryView 面板、全局皮肤 patch 兜底、bootstrap、**命令「在 dsh web 打开记忆面板」+ `memoryPanelUrl` 设置** |
 | `scripts/build-obsidian.mjs` | 把模板 + dsh 文件嵌入 `main.js`（**改共享文件后必跑**） |
-| `scripts/test-memory.mjs` | 零 token 记忆回归（486 项断言，进 `npm test`） |
+| `scripts/test-memory.mjs` | 零 token 记忆回归（478 项断言，进 `npm test`） |
 | `scripts/test-panel-routes.mjs` | `/memory-panel` 路由信任边界回归（69 项断言：跨源拒绝、root 锚定（含**未配置**时拒绝调用方 root）、token、字段校验、写入型端点；进 `npm test`） |
 | `scripts/test-panel-proxy.mjs` | 侧栏反代回归（32 项：权威 cookie、Host 保真、401 透传、升级转发、接线断言 + 11 项侧栏性能注入/皮肤脚本改写回归） |
 | `scripts/test-panel-auth.mjs` | 侧栏握手端到端（8 项，对真实 dsh；未装 dsh 或环境不允许子进程写自身状态时 SKIP） |
@@ -658,19 +658,29 @@
       `check-plugin-manifest-meta.mjs` 都断言这两条。**生成物也一样**：`local-bundle.mjs` 与
       `main.template.js` 的物化 manifest 同时写两处，A′ 包才能在两种宿主上都过。
 
-120. **★ 0.2.1 的 `session.header.cwd` 是"会话开始时"的目录，不是当前目录**（2026-10-18，0.2.1 适配取证 + 本机实测）。
-    - **形状**：0.2.1 新增 `workingDirectory` 服务，当前目录是 session projection（键 `workingDirectory`）；
-      `cd` 追加 `working-directory/change` 并更新投影，**`header.cwd` 不被改写**
-      （`dsh-working-directory/lib/index.js:30-40,76-78`；`dsh-session` 全库无 `header.cwd =` 赋值）。
-      而 `dsh-base` 从 0.2.1 起**默认挂载** `working-directory` + `tool-working-directory`
-      （本机 `--dump-config` 实测第 109-112 行）⇒ `cd` 能力默认存在。
-    - **症状**：任何"按会话 cwd 定位工作区/vault"的插件，在会话中途 `cd` 后仍锚在**旧**目录——
-      本插件的记忆注入与 `note_*` 会继续读写旧 vault，**不报错、无日志**（面板侧走
-      `workspaceRegistry`，不受影响）。
-    - **修法**：读当前目录用 `ctx.get("workingDirectory")?.get(session)`（可选服务访问器；
-      0.2.0 无此服务时返回 undefined），**`header.cwd` 只作 fallback**。已落成
-      `note-tools.mjs` 的 `effectiveSessionCwd()`（`math-memory.mjs` 经 helper 绑定 ctx 使用）。
-      ⚠️ **历史会话日志的归属判定仍应读日志头里的 `header.cwd`**（那是"当时"的事实），不要一并改掉。
+120. **★ 0.2.1 的 `working_directory`/`cd` 只改"当前目录"，不是换工作区——vault 锚点不许跟着它走**（2026-10-18，0.2.1 适配取证；第一版改错后回退）。
+    - **上游事实**：`session.header.cwd` 是"会话创建时的工作目录"（`dsh-session` 类型注释：
+      *Absolute working directory the session was created in*）。0.2.1 新增 `workingDirectory`：
+      `cd` 只更新 session projection（`working-directory/change`），`header.cwd` 不变
+      （`dsh-working-directory/lib/index.js:30-40,76-78`）；`dsh-base` 默认挂载该工具
+      （本机 `--dump-config` 实测第 109-112 行）。`dsh-tool-fs` 用它解析**相对路径**
+      （`dsh-tool-fs/lib/index.js:172`），绝对路径与沙箱根不受影响。
+    - **为什么不能"跟随"**：本插件的 vault 是**工作区级**的（`resolveWorkspaceRoot`：
+      config → `DSH_WORKSPACE_ROOT`/`DSH_OBSIDIAN_VAULT` → 会话创建目录），历史会话归属
+      （`isVaultSessionLog`）也按日志头 `header.cwd` 判定。若改用投影，`cd` 进 vault
+      子目录就会把**子目录**当成 vault（`.deepseek/` 找不到 ⇒ 注入退化成"未配置"），
+      `cd` 到别处更会换库——比"停在原 vault"更糟。
+    - **第一版是怎么错的（留证）**：审计把"模型看到的当前目录变了"当成"插件应当跟随"，
+      于是加了 `effectiveSessionCwd()`（优先投影、回退 header）。回退理由不是测试失败
+      （那条自证测试当然绿），而是**语义**：`working_directory` 的 README 明说
+      "当前目录消失时…恢复到**原始项目**"——原始项目 = 工作区。
+      ⚠️ 教训：给"要不要跟随新状态"下结论前，先确认新状态属于**哪个层级**
+      （工作区 vs 工作区内位置）。
+    - **Obsidian 模式更不受影响**：侧栏启动时总是注入 `DSH_OBSIDIAN_VAULT`
+      （`obsidian/main.template.js:1689`），而 `resolveWorkspaceRoot` 的环境变量优先级高于
+      cwd ⇒ `cd` 不可能改变 vault；只有"裸 CLI 从 vault 目录启动"才走到 cwd 分支，
+      那里"vault = 会话创建目录"才是对的。
+    - **纪律**：若以后要支持"换库"，应走显式配置或新会话，不要把瞬态 cwd 当 vault。
 
 ## 5. 用户决策记录（不要推翻）
 
@@ -696,7 +706,7 @@
 ## 6. 工作流命令
 
 ```bash
-npm test                        # 486 项零 token 回归 + 69 项路由回归 + 8 项认证 + 32 项反代 + 安装器 e2e + 漂移 + 五守卫 + 文档一致性 + 中英配对 + 语法检查（= node scripts/run-gates.mjs）
+npm test                        # 478 项零 token 回归 + 69 项路由回归 + 8 项认证 + 32 项反代 + 安装器 e2e + 漂移 + 五守卫 + 文档一致性 + 中英配对 + 语法检查（= node scripts/run-gates.mjs）
 node scripts/build-obsidian.mjs # 改 dsh/ 或模板后重建 main.js
 npm run build:client            # 改 dsh/client-panel/src 后重建 lib/client.js
 node dsh/client-panel/install-into-profile.mjs --dsh-home <home>   # 装面板进 web profile
