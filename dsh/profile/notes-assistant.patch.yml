@@ -40,18 +40,25 @@
       name: '@dsh-math-memory/client-ui-memory-panel'
 
 # The skin manager writes a global patch ($DSH_HOME/cordis.patch.yml) that
-# inserts the ACTIVE web skin into EVERY profile. The obsidian profile
-# intentionally lets it apply: the plugin mirrors every @linxin666 package
-# from the web profile's node_modules via junctions (syncGlobalPackageLinks),
-# so the skin package always resolves and the obsidian web UI follows the
-# same skin the user picked for the main web profile. No id lists to keep.
+# inserts the ACTIVE web skin into EVERY profile. This profile no longer
+# connects the two by creating directory links: the plugin used to mirror the
+# web profile's @linxin666 scope with junctions (syncGlobalPackageLinks), and
+# that mechanism is retired (2026-09-26) — a global guard now forbids link
+# creation, so this plugin must not be the one component still making them. On
+# every start `buildSkinFallbackBlock` reads the global patch and disables, per
+# id, any skin row this profile cannot resolve; a skin therefore applies here
+# only when its package is actually installed in THIS profile.
 #
 # The skin CENTER UI (ui-skin-center + its settings card host
 # ui-web-ui-settings) is optional and controlled by the Obsidian plugin's
-# "启用皮肤中心" setting: when enabled, the plugin appends an extra `insert:`
-# block for those two packages to THIS file at runtime (and only when a web
-# profile exists to mirror them from). This base file mounts neither, so the
-# default boot stays independent of the @linxin666 UI plugin family.
+# "启用皮肤中心" setting. Installing them is an explicit action on the settings
+# page (`dsh plugin add` the two @linxin666 packages; needs pnpm/network) — the
+# plugin no longer derives them from a web profile. When both packages are
+# installed HERE and not yet registered as bundles, the plugin appends an
+# `insert:` block for them to THIS file at runtime; once `dsh plugin add` has
+# registered them as bundles their own patch mounts the rows and no insert is
+# appended. This base file mounts neither, so the default boot stays independent
+# of the @linxin666 UI plugin family.
 #
 # dsh 0.1.5 / dsh-web-all 0.3.20: the aggregate web bundle now mounts its own
 # `web-ui-skin-center` row, so on a machine carrying the aggregate this optional

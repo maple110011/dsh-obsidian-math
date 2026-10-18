@@ -56,11 +56,13 @@
 # "composed sandbox and approval defaults match no preset".
 
 # UI aesthetics: the @linxin666 skin center (ui-skin-center) and its card host
-# (ui-web-ui-settings) are NOT mounted here. The Obsidian plugin can mount them
+# (ui-web-ui-settings) are NOT mounted here. The Obsidian plugin mounts them
 # optionally (settings.enableSkinCenter) by appending an insert block to the
-# notes-assistant.patch.yml overlay at runtime. The default stays independent
-# of the @linxin666 UI plugin family, so it has no such packages to resolve
-# and boots even without a `web` profile.
+# notes-assistant.patch.yml overlay at runtime — only when the two packages are
+# already installed in THIS profile AND not registered as bundles (a bundle's
+# own patch provides the rows). The default stays independent of the @linxin666
+# UI plugin family, so it has no such packages to resolve and boots even without
+# a `web` profile.
 
 - id: permission
   config:

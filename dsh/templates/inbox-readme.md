@@ -4,7 +4,7 @@
 > `inbox`（待打磨）→ `polishing`（打磨中）→ `done`（已归入正式笔记）。
 >
 > - 每条想法一个 md 文件（`<slug>.md`），状态写在 frontmatter；
-> - 总清单在 [`index.md`](index.md)，按状态分组；
+> - 总清单在 `inbox/index.md`，按状态分组；
 > - AI 会在“出现新关联想法/证据”或“条目久未更新”时主动提醒你打磨。
 
 ## 单条 memo 模板
