@@ -45,18 +45,22 @@ const read = (rel) => readFileSync(join(root, rel), "utf8").replace(/\r\n/g, "\n
 
 const agents = read("AGENTS.md");
 
-// ── 1. traps: count the numbered entries of handoff §4 ─────────────────────
-const handoff = read("docs/handoff.md");
+// ── 1. traps: count the numbered entries of docs/traps.md §4 ───────────────
+// 2026-10-18: the trap list moved out of handoff.md §4 into its own file
+// (docs/traps.md). The source of truth is the file itself + its marker line;
+// the section heading stays `## 4.` so old "handoff §4" references still make
+// sense as a section number inside the new file.
+const trapsText = read("docs/traps.md");
 const section = (() => {
-  const start = /^## 4\. .*$/m.exec(handoff);
+  const start = /^## 4\. .*$/m.exec(trapsText);
   if (start === null) return null;
-  const rest = handoff.slice(start.index + start[0].length);
+  const rest = trapsText.slice(start.index + start[0].length);
   const end = /^## 5\. /m.exec(rest);
   return end === null ? rest : rest.slice(0, end.index);
 })();
 
 if (section === null) {
-  fail("docs/handoff.md has no `## 4. ` section — the trap list is where the counts come from");
+  fail("docs/traps.md has no `## 4. ` section — the trap list is where the counts come from");
 }
 
 let traps = [];
@@ -75,8 +79,8 @@ if (traps.length === 0) {
   const max = Math.max(...traps);
   const missing = [];
   for (let i = 1; i <= max; i += 1) if (!seen.has(i)) missing.push(i);
-  if (duplicates.length > 0) fail(`docs/handoff.md §4 repeats trap number(s): ${duplicates.join(", ")}`);
-  if (missing.length > 0) fail(`docs/handoff.md §4 skips trap number(s): ${missing.join(", ")}`);
+  if (duplicates.length > 0) fail(`docs/traps.md §4 repeats trap number(s): ${duplicates.join(", ")}`);
+  if (missing.length > 0) fail(`docs/traps.md §4 skips trap number(s): ${missing.join(", ")}`);
   // ORDER, not just the set (2026-09-26). The header above has always claimed "1..N with no repeats
   // and no gaps", but only the SET was checked — so the list could read 71, 73, 72, 74 and stay green,
   // while every "see trap 73" reference in the repo points at a reader's wrong expectation of where it
@@ -87,20 +91,20 @@ if (traps.length === 0) {
     if (traps[i] !== i + 1) outOfOrder.push(`position ${i + 1} holds ${traps[i]}`);
   }
   if (outOfOrder.length > 0) {
-    fail(`docs/handoff.md §4 traps are not in ascending order: ${outOfOrder.slice(0, 6).join("; ")}${outOfOrder.length > 6 ? ` (+${outOfOrder.length - 6} more)` : ""}`);
+    fail(`docs/traps.md §4 traps are not in ascending order: ${outOfOrder.slice(0, 6).join("; ")}${outOfOrder.length > 6 ? ` (+${outOfOrder.length - 6} more)` : ""}`);
   }
 }
 
 const declared = section === null ? null : /^> 陷阱条数：(\d+)$/m.exec(section);
 if (declared === null) {
-  fail("docs/handoff.md §4 must declare its own size in a marker line `> 陷阱条数：N` right under the heading — without it every reference is a hand-written number");
+  fail("docs/traps.md §4 must declare its own size in a marker line `> 陷阱条数：N` right under the heading — without it every reference is a hand-written number");
 } else if (traps.length > 0 && Number(declared[1]) !== traps.length) {
-  fail(`docs/handoff.md §4 declares ${declared[1]} traps but holds ${traps.length} numbered entries`);
+  fail(`docs/traps.md §4 declares ${declared[1]} traps but holds ${traps.length} numbered entries`);
 }
 
 const TRAP_CLAIMS = [
   ["AGENTS.md §1 table", /\*\*(\d+) 条历史陷阱\*\*/],
-  ["AGENTS.md §6 bullet", /`docs\/handoff\.md` §4（\*\*(\d+) 条\*\*/]
+  ["AGENTS.md §6 bullet", /`docs\/traps\.md`（\*\*(\d+) 条\*\*/]
 ];
 for (const [what, pattern] of TRAP_CLAIMS) {
   const m = pattern.exec(agents);
@@ -109,7 +113,7 @@ for (const [what, pattern] of TRAP_CLAIMS) {
     continue;
   }
   if (traps.length > 0 && Number(m[1]) !== traps.length) {
-    fail(`${what} claims ${m[1]} traps, but docs/handoff.md §4 holds ${traps.length}`);
+    fail(`${what} claims ${m[1]} traps, but docs/traps.md §4 holds ${traps.length}`);
   }
 }
 
@@ -136,7 +140,7 @@ for (const [what, pattern] of GATE_CLAIMS) {
 }
 
 if (failed > 0) {
-  console.log("\nDoc-count mismatch. The sources of truth are docs/handoff.md §4 (marker line)");
+  console.log("\nDoc-count mismatch. The sources of truth are docs/traps.md §4 (marker line)");
   console.log("and scripts/lib/gates.mjs; every claim site that disagrees is listed above.");
   process.exit(1);
 }

@@ -32,8 +32,9 @@
 
 | 你想知道 | 读 | 怎么查 |
 |---|---|---|
-| 改哪里、跑什么、**121 条历史陷阱** | [`docs/handoff.md`](docs/handoff.md) | §1–§2 建图；§4 按陷阱号查；§7 只挑开放项 |
-| 每条行为/契约**为什么**变成现在这样 | [`docs/changelog.md`](docs/changelog.md) | 按日期/关键词 grep（5,000+ 行，无目录） |
+| 改哪里、跑什么 | [`docs/handoff.md`](docs/handoff.md) | §1–§2 文件地图与工作流；§3 是增量记录 |
+| **121 条历史陷阱** | [`docs/traps.md`](docs/traps.md) | 按编号查，**不要通读** |
+| 每条行为/契约**为什么**变成现在这样 | [`docs/changelog.md`](docs/changelog.md)（2026-10 起；更早见 [`docs/changelog-2026-Q3.md`](docs/changelog-2026-Q3.md)） | 按日期/关键词 grep |
 | 面向用户的版本变更 | [`CHANGELOG.md`](CHANGELOG.md) | 看最新一节；写法见 [`docs/release.md`](docs/release.md) §5 |
 | 决策与待拍板 | [`docs/pending-decisions-2026-10-01.md`](docs/pending-decisions-2026-10-01.md)、[`docs/pending-decisions-2026-09-26.md`](docs/pending-decisions-2026-09-26.md) | **先读头部状态块**；未拍板前不要替用户动代码 |
 | 历史评估、已完成方案、旧适配 | [`docs/README.md`](docs/README.md) 的「记录与历史」区 | 看文档头部的类型/状态 |
@@ -97,9 +98,9 @@ node scripts/run-gates.mjs --only panel  # 只跑名字含 panel 的
 |---|---|
 | 行为/契约变化及其**理由** | `docs/changelog.md`（追加一节，风格同前文） |
 | 面向用户的版本变更 | `CHANGELOG.md`（未发布放 `[Unreleased]`）——**写法按 `docs/release.md` §5**：四类小节、**一条一句话**、不写原因与内部说法 |
-| 未完成、延期、已知缺口 | `docs/handoff.md` §7——**这是唯一权威的"未做"清单**，完成一项就划掉一项 |
+| 未完成、延期、已知缺口 | [`docs/backlog.md`](docs/backlog.md)——**这是唯一权威的"未做"清单**（已完成台账在 `docs/handoff-section7-done-2026-10-18.md`），完成一项就删掉那一行 |
 | 架构/结构变化 | `ARCHITECTURE.md` 与 `docs/memory/design.md` |
-| 陷阱与踩坑 | `docs/handoff.md` §4（带编号、带根因、带复现） |
+| 陷阱与踩坑 | [`docs/traps.md`](docs/traps.md)（带编号、带根因、带复现） |
 
 文档里**有状态**的段落要有明确状态（`current` / `proposal` / `partial` / `closed` / `historical`），别让读者自己猜。
 
@@ -116,7 +117,7 @@ node scripts/run-gates.mjs --only panel  # 只跑名字含 panel 的
 - **加守卫必须做变异验证**：故意制造它要抓的缺陷 → 确认它报错 → 恢复 → 确认 `git diff` 为空。验收标准是"**它在该报错时确实报错**"，不是"跑了没报错"。
 - **解析 frontmatter 不要自己写正则**：`/^---\r?\n([\s\S]*?)\r?\n---/` 曾被复制 15 次，是坑 21/22/43 三次数据损坏的共同根因。用 `dsh/preset/hook-frontmatter.mjs` 的 `frontmatterSpan`/`readFrontmatter`/`replaceFrontmatter`，守卫 `check-frontmatter-source.mjs` 会拒绝新的拷贝（坑 65）。
 - **只有一个自动发现的指令文件**：仓库根 `AGENTS.md`（就是本文件）。任何其它 `AGENTS.md` / `CLAUDE.md` / `.cursorrules` / `.github/copilot-instructions.md` 都会被 harness 当成"**本仓库**的指令"注入给 agent——不管它本来写给谁。本仓库已经中过两次（坑 60：`dsh/templates/AGENTS.md` 是给用户 vault 的协议；`scripts/qa/benchmark-vault/AGENTS.md` 是合成基准 vault 的协议，一动那个目录就被注入全文）。**守卫：`node scripts/check-agent-instructions.mjs`**——除根 `AGENTS.md` 外一律拒绝，"一个都没找到"也算失败。修法是**改源文件名**（安装名由清单映射），不是删文件，也不能只是"记得别打开它"。
-- 完整清单见 `docs/handoff.md` §4（**121 条**，数字由 `docs/handoff.md` §4 顶部的标记行 + `node scripts/check-doc-counts.mjs` 守卫保证不腐烂）——改动前扫一遍与你要动的东西相关的条目。
+- 完整清单见 `docs/traps.md`（**121 条**，数字由该文件 §4 顶部的标记行 + `node scripts/check-doc-counts.mjs` 守卫保证不腐烂）——改动前扫一遍与你要动的东西相关的条目。
 
 ## 7. 提交信息与工作方式
 

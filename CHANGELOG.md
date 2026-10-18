@@ -1,8 +1,8 @@
 # Changelog
 
-> 本文件是**发布级摘要**（每个版本「改了什么」，面向用户与发布）。记忆系统「为什么改、怎么改」的细账见 [docs/changelog.md](docs/changelog.md)；现状/坑/决策见 [docs/handoff.md](docs/handoff.md)。
+> 本文件是**发布级摘要**（每个版本「改了什么」，面向用户与发布）。记忆系统「为什么改、怎么改」的细账见 [docs/changelog.md](docs/changelog.md)；现状/决策见 [docs/handoff.md](docs/handoff.md)，历史陷阱见 [docs/traps.md](docs/traps.md)，待办见 [docs/backlog.md](docs/backlog.md)。
 > **写法**：四类小节、**一条一句话**、不写原因与内部说法——规则见 [docs/release.md](docs/release.md) §5。
-> **只想看"这次我能看到什么变化"**：直接读本文最新一版即可。[docs/user-visible-changes-2026-09-26.md](docs/user-visible-changes-2026-09-26.md) 是 2026-09-26 那批改动的**当时**走查（含"什么时候生效"与代价），**不随版本更新**。
+> **只想看"这次我能看到什么变化"**：直接读本文最新一版即可。[docs/user-visible-changes-2026-09-26.md](./docs/archive/user-visible-changes-2026-09-26.md) 是 2026-09-26 那批改动的**当时**走查（含"什么时候生效"与代价），**不随版本更新**。
 
 ## [Unreleased]
 
@@ -60,7 +60,7 @@
 
 > 本版主要包含三个方面：**离线安装也装成真正的包**（所以它出现在 dsh 的插件管理页里，并有了自己的名字与图标），**安装器不再动你自己的配置**（`install --force` 此前会整份覆盖 profile 的 patch 层与 `package.json`，实测吃掉过真实的模型配置），以及**一批"静默失效"的修复**（侧栏新建对话、会话记忆读旧格式日志、面板客户端半个装不上、回复里的记忆卡点不开、重载插件卡死端口）。另修掉一个会让插件完全起不来的配置损坏。⚠️ **拖拽引用仍不可用**，详见下方说明。
 
-> ⚠️ **拖拽引用在本版仍不可用**，不要把它当成这个版本的新功能。下面 Added 里那一条只描述**已经修好的那一半**（客户端半个从未被加载），而"松手后草稿为空"这最后一环**尚未判定**。证据与下一步见 [docs/drag-to-mention-progress-2026-09-25.md](docs/drag-to-mention-progress-2026-09-25.md)。
+> ⚠️ **拖拽引用在本版仍不可用**，不要把它当成这个版本的新功能。下面 Added 里那一条只描述**已经修好的那一半**（客户端半个从未被加载），而"松手后草稿为空"这最后一环**尚未判定**。证据与下一步见 [docs/drag-to-mention-progress-2026-09-25.md](./docs/archive/drag-to-mention-progress-2026-09-25.md)。
 
 ### Added
 

@@ -72,6 +72,13 @@ const HISTORICAL = new Map([
   ["docs/archive/REFACTOR-PLAN.md", "retired archive (status banner is corrected separately)"],
   ["docs/promotion/推文-0.7.1.md", "release announcement archive"],
   ["docs/changelog.md", "dated maintenance ledger"],
+  ["docs/changelog-2026-Q3.md", "rotated historical segment of the maintenance ledger"],
+  ["docs/handoff-section7-done-2026-10-18.md", "done-ledger split out of handoff §7 (historical rows)"],
+  ["docs/archive/maintainability-review-2026-09-11.md", "read-only audit snapshot (archived 2026-10-18)"],
+  ["docs/archive/maintainability-fixes-2026-09-11.md", "ledger: describes the drift it fixed (archived 2026-10-18)"],
+  ["docs/archive/user-visible-changes-2026-09-26.md", "dated user-visible walkthrough (archived 2026-10-18)"],
+  ["docs/archive/drag-drop-design-2026-09-21.md", "removed-feature design archive"],
+  ["docs/archive/drag-to-mention-progress-2026-09-25.md", "removed-feature progress archive"],
   ["docs/handoff.md", "names the old spelling when explaining the rename (trap 60)"],
   ["docs/maintainability-review-2026-09-11.md", "read-only audit snapshot"],
   ["docs/maintainability-fixes-2026-09-11.md", "ledger: describes the drift it fixed"],
@@ -129,7 +136,9 @@ const MOVED_PATHS = [
 const MOVED_ALLOW = new Set([
   "scripts/check-rename.mjs", // the guard must be able to name what it forbids
   "docs/agent-repo-maintenance.md", // the general guide uses these moves as its worked example
-  "docs/changelog.md" // the ledger RECORDS the moves, so it names the old paths
+  "docs/changelog.md", // the ledger RECORDS the moves, so it names the old paths
+  "docs/changelog-2026-Q3.md", // rotated historical segment — it RECORDS the old paths too
+  "docs/handoff-section7-done-2026-10-18.md" // historical rows that quote the old paths
 ]);
 let dead = 0;
 for (const file of files) {
