@@ -3,6 +3,30 @@
 > **范围**：**整个仓库**，不只是记忆子系统（本文原名「记忆系统变更日志」、位于 `docs/memory/`，2026-09-11 提升到 `docs/changelog.md`——因为它的内容早已超出记忆子系统，而目录位置在说"这是记忆那摊事"）。
 > **与根 `CHANGELOG.md` 的分工**：根文件是**发布摘要**（每个版本面向用户「改了什么」）；本文是**维护者细账**（为什么这么改、排查过程、实测数字、被否决的方案）。**最新在上。**
 
+## 2026-10-18 · 文档清理（第一批）：修漂移、建索引、README 说人话（**已实现**）
+
+**触发**：用户对文档冗余/漂移的审计（四路只读审计，报告在仓库外 `.docaudit/`）结论是「数字被门禁守住了，但入口与生命周期没管」：91 份文档 3.04 MB，历史/评估/提案/决策占 **62.4% 字节**，现状规格只占 4.9%；`AGENTS.md` 入口表指向 1.42 MB、其中 **87% 是历史**；5 条 tracked 断链、60% 的 docs 文档没有任何入口。用户要求开工清理，并把维护方式落成规范/工作流、面向人类的文档说人话。
+
+### 改动
+
+- **入口层**：新增 [`docs/README.md`](README.md)（总索引 + 30 秒现状 + 写文档规则 + 维护流程 + 类型/头部模板）；`AGENTS.md` §1 拆成「当前权威 / 查历史查决策」两张表，§3.3 的写死数字（3225/3803）改为「跑 `--sweep` 看实跑值」，§5 补文档身份与入口规则；README 中英重写为普通读者说明（删内部术语、历史取证与兼容性长段，细节移入 docs），结构继续由 `check-readme-pair` 保障。
+- **漂移修正**：`docs/handoff.md` 顶部删掉「当前版本 0.8.0」、手写门禁/回归计数与 2026-09 的「最后更新」；6 处「当前 0.7.x」改为 0.x（当前 0.8.2）；`ARCHITECTURE.md` 的模板名与 docs/memory 清单；`docs/installation.md` 的 `.agent-presets` 自相矛盾、不存在的全局 patch 标记与示例输出；`docs/release.md` 的「五处」→九处与 versions.json 规则；`docs/env-vars.md` 的读取方与历史计数；`docs/literature.md` 的 `.raw` 目录数；`docs/dsh-0.1.7-adaptation.md` 与 `docs/archive/REFACTOR-PLAN.md` 的断链。
+- **记忆文档语义**：`docs/memory/design.md` 的捕获默认值（`ask`，不是 `auto`）与 `verified_by` 写入者（feedback 写 `user` / 体检写 `corroboration`）；`self-correction.md` 的 `autoArchive` 默认值统一为「2026-09-18 起 on」；`docs/memory/README.md` 的「当前状态（2026-08）」改为截至 0.8.2，并补 0.8.1 三项机制（`origin` / AI 补全标记 / 固化闸门）；benchmark、retrieval-v3、v2-proposal、testing 的状态与数字对齐当前实现。
+- **旧台账**：`pending-decisions-2026-09-26`、`bundle-channel-plan-2026-09-26`、`decoupling-assessment-2026-09-26`、`coupling-assessment-2026-10-15`、`settings-surfaces-2026-09-26`、`design-intake-2026-09-21` 各加 3–5 行日期化状态块（不改正文，历史保留）。
+- **产品模板**（`dsh/templates/`）：`vault-AGENTS.md` 删掉「面板有恢复动作」的假承诺、补候选卡 promote 的事实边界、删仓库内部路径引用、版本行改 0.x；`strategy-readme.md` 同步；`inbox-readme.md` 把装进 vault 后不存在的相对链接改成行内路径。`dsh/profile/*.patch.yml` 的 junction 镜像旧注释改为现状。`main.js` 已按 `build-obsidian.mjs` 重建（**894146 字节**）。
+- **防复发**：新增门禁 `scripts/check-doc-layout.mjs`（相对 md 链接可达、禁止链到 gitignored 证据、`docs/README.md` 必须覆盖所有 docs 文档且直达当前权威入口）；注册后门禁 **54 → 55**，`AGENTS.md` 的计数由 `check-doc-counts` 自动比对。
+- **根 CHANGELOG**：`[Unreleased]` 补两条用户可见的更正（助手不再承诺「面板可恢复」「候选卡自动晋升」）。
+
+### 验证（覆盖范围）
+
+- 文档门禁单跑（当前工作树）：`check-doc-layout` ok（76 份 md、293 条相对链接、51 份 docs 文档 ≤2 跳可达）；`check-doc-counts` ok（121 陷阱 / 55 门禁）；`check-version-consistency` ok（0.8.2 九处）；`check-readme-pair` ok（10 节 / 14 条目 / 3 围栏）；`check-rename` ok；`check-doc-constants` ok；`check-env-vars` ok（20 名 / 106 文件）；`check-bundle-freshness` ok（`main.js` 与全新构建逐字节一致）；`check-embedded-writers` / `check-embedded-loader` / `check-config-scaffold` ok。
+- 全量 `node scripts/run-gates.mjs`：**49/55 通过、1 SKIP、5 FAIL**。5 条 FAIL 均分类为**本会话沙箱的环境结果，不是本次文档改动**：`test: panel routes`（写本机 `D:/notes` 被 `EPERM`，既有环境红）、`check: doc consistency`（其连带）、`test: installer e2e`（子进程 `status=null`，沙箱禁管道 stdio）、`test: link server`（无头 Edge 的 CDP `Page.enable` 超时）、`test: agent preset mounts`（临时 home 的 `node_modules` junction 建不起来 `EPERM`，随后 `/memory-panel/state` 404；与陷阱 121 同环境族）。SKIP 是 `test: panel auth e2e`（缺 dsh 子进程状态权限）。
+- 未跑：真实 token 的 `npm run qa:e2e`、Obsidian 本机部署验收（都是用户动作）。
+
+### 未做（第二批，已登记 handoff §7）
+
+`docs/handoff.md` §4/§7 物理拆分（traps / backlog）、`docs/changelog.md` 按季切分、一次性评估移入 `docs/archive/`、旧评估补状态头。这些会改变文档路径与门禁锚点，单独一批做。
+
 ## 2026-10-18 · 修：探针清理不再跟随 Windows junction 删掉真实 `node_modules`（**已实现**）
 
 **触发**：验证"移除拖拽引用"时跑全量门禁，`test: agent preset mounts` 结束后真实 profile 的 `node_modules` 被清空（**6 → 0 项**），同一门禁随即报 `GET /memory-panel/state → 404`。查证为陷阱 121：本机 Node 24 对 `symlinkSync(..., 'junction')` 建出的目录联接，`lstatSync().isSymbolicLink()` 返回 **false**（`isDirectory: true`），而 `readdirSync(..., {withFileTypes:true})` 的 dirent 返回 **true**。
