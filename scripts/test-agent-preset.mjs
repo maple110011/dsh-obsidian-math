@@ -228,13 +228,41 @@ if (existsSync(realManifestPath)) {
     }
     const compared = (manifest.posture ?? []).filter((name) =>
       ['preset', 'host'].some((dir) => existsSync(join(repoRoot, 'dsh', dir, name)))).length;
-    check('已部署 profile 的代码文件与仓库当前源码的差异（滞后只提示，不算失败）',
-      compared > 0,
-      compared === 0
-        ? '没有可比较的代码文件（profile 形态变了？）'
-        : lagging.length === 0
+    // THREE states, not two (2026-11-05, dsh 0.2.2 assessment §3.2). This check is only
+    // meaningful on the FLAT channel, which stages the preset body `.mjs` files into the
+    // profile; the two PACKAGED channels deliberately do not
+    //   · bundle (`dsh plugin add`)  — modules resolve inside the package;
+    //   · `--direct` (A′)            — materialized under `.dsh-math-memory/` as a real package.
+    // so `manifest.posture` holds no preset-body name and `compared` is 0 by construction.
+    // Reporting that as `[FAIL]` made the gate permanently red on exactly those two channels —
+    // the "teach people to ignore red" shape AGENTS.md §4 warns about. Measured 2026-11-05:
+    // packaged profile ⇒ 25/26 with this single FAIL, flat profile ⇒ 26/26.
+    // It stays a `[skip]` line INSIDE the suite rather than a `__SKIP__` of the whole gate,
+    // because every other assertion in this file did compare something here.
+    if (compared === 0) {
+      // THREE states, not two (2026-11-05, dsh 0.2.2 assessment §3.2). This check is only
+      // meaningful on the FLAT channel, which stages the preset body `.mjs` files into the
+      // profile; the two PACKAGED channels deliberately do not —
+      //   · bundle (`dsh plugin add`)  — modules resolve inside the package;
+      //   · `--direct` (A′)            — materialized under `.dsh-math-memory/` as a real package.
+      // so `manifest.posture` holds no preset-body name and `compared` is 0 BY CONSTRUCTION.
+      // Reporting that as `[FAIL]` made the gate permanently red on exactly those two channels —
+      // the "teach people to ignore red" shape AGENTS.md §4 warns about. Measured 2026-11-05:
+      // packaged profile ⇒ 25/26 with this single FAIL; flat profile ⇒ 26/26.
+      // It stays a `[skip]` line INSIDE the suite rather than a `__SKIP__` of the whole gate,
+      // because every other assertion in this file did compare something in the same run.
+      console.log('[skip] 已部署 profile 的代码文件与仓库当前源码的差异 | 该通道不把 preset 体平铺进 profile'
+        + `（manifest.posture = ${JSON.stringify(manifest.posture ?? [])}），无物可比较 —— 只有 --flat 通道才有意义`);
+    } else {
+      // Pass condition is "there WAS something to compare" — deliberately NOT `lagging.length === 0`:
+      // lagging is normal (a code change only lands on the next install/bootstrap), so making it hard
+      // would leave every not-yet-reinstalled user permanently red. It is reported, not enforced.
+      check('已部署 profile 的代码文件与仓库当前源码的差异（滞后只提示，不算失败）',
+        compared > 0,
+        lagging.length === 0
           ? `全部一致（比较了 ${compared} 个）`
           : `落后 ${lagging.length}/${compared} 个：${lagging.join(', ')} —— 重新安装/引导一次即可追上`);
+    }
   }
 }
 
