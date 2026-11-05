@@ -11,7 +11,7 @@
 | 变量 | 谁读（按组件） | 作用 | 默认 / 优先级 |
 |---|---|---|---|
 | `DSH_HOME` | dsh 运行时（`preset` / `host` / `install`）+ Obsidian 插件 + 部署与 QA 脚本 | dsh 的安装根（profile / 会话 / 全局配置都在它下面） | 默认 `~/.dsh`（Windows：`%USERPROFILE%\.dsh`） |
-| `DSH_WORKSPACE_ROOT` | 记忆引擎（`preset`）+ 面板（`host`）+ profile 装配 + 路由回归与 QA 探针 | **当前工作区（vault）根**。记忆的读写、路径包含检查、会话归属判断都以它为锚 | **首选**；缺省回退 `DSH_OBSIDIAN_VAULT` |
+| `DSH_WORKSPACE_ROOT` | 记忆引擎（`preset`）+ 面板（`host`）+ profile 装配 + 路由回归与 QA 探针 | **当前工作区（vault）根**。记忆的读写、路径包含检查、会话归属判断都以它为锚 | **首选**；缺省回退 `DSH_OBSIDIAN_VAULT`。**可写相对路径**：profile 装配里的 `sandbox-policy.workspaceRoot` / `fs-sandbox.cwd` 由同一个绝对化表达式求值（见下方纪律） |
 | `DSH_OBSIDIAN_VAULT` | 同 `DSH_WORKSPACE_ROOT`（外加 QA 探针） | `DSH_WORKSPACE_ROOT` 的**旧名**，保留兼容 | **回退项**——新名优先，二者同时设置时旧名被忽略 |
 | `DSH_SESSIONS_ROOT` | 记忆引擎（`preset`）+ 面板（`host`） | 会话日志根目录（捕获与对话索引的数据源） | 默认 `<DSH_HOME>/sessions`；也可由 preset 配置 `sessionsRoot` 提供 |
 | `DSH_PERMISSION_MODE` | profile 装配（`dsh/profile/cordis.patch.yml`） | 沙箱审批模式 | 默认 `workspace-write`；`danger-full-access` 只**重开提权询问**，沙箱本身不变 |
@@ -26,6 +26,20 @@
 三对别名的规则一致：**新名优先，旧名回退**（`新 ?? 旧`）。
 
 > **为什么单列一条纪律**：这个顺序曾经**被写反过**——两个 QA 探针（`scripts/qa/engine-probe.mjs`、`scripts/qa/e2e.mjs`）此前写成 `DSH_OBSIDIAN_VAULT || DSH_WORKSPACE_ROOT`，于是"给产品设了新名"的机器上，探针在给**另一个 vault** 打分（2026-09-11 审查 P1-8，已对齐）。**新增读取点时不要自己重排顺序**，复制上面表格里的现有写法。
+
+### 路径类别名必须**绝对化**（2026-11-05）
+
+`DSH_WORKSPACE_ROOT` / `DSH_OBSIDIAN_VAULT` 的值会进两个**要求绝对路径**的 dsh 配置行：`sandbox-policy.workspaceRoot` 与 `fs-sandbox.cwd`（`dsh/profile/cordis.patch.yml`）。前者对相对路径是**硬拒绝**：
+
+```
+Error: sandbox-policy: workspace root must be an absolute execution-world path without NUL bytes
+```
+
+实测后果（dsh 0.2.2-rc.1）：`dsh: warning: 16 entries did not activate`，`fs` / `workingDirectory` / `pwsh-sandbox` / `session-controller` 全部 pending —— **而 boot 仍然打印带 token 的地址、web UI 照常打开**。用户看到的是"能用，但一个文件都动不了"，且**没有任何门禁会红**（YAML 合法、表达式在绝对路径下也正确）。
+
+所以那两行写的是同一个**绝对化表达式**（空 ⇒ `process.cwd()`；绝对 ⇒ 原样；相对 ⇒ 拼到 `process.cwd()` 上）。它刻意留在 YAML 而不是安装器里，因为这是**唯一**能同时覆盖三个写入方的地方：安装器的脚手架拷贝、Obsidian 引导注入的 `DSH_OBSIDIAN_VAULT`、以及用户自己在 shell 里手敲相对路径。
+
+`node scripts/check-patch-yaml.mjs` 会**真的求值**这两行，喂相对输入并断言结果仍是绝对路径（含变异验证：换回裸表达式即红）。
 
 ## 2. 开发 / 验收变量
 

@@ -33,7 +33,7 @@ dsh --profile notes-assistant --port 3180
 
 ## Requirements
 
-- Obsidian desktop and Node.js 22.5 or newer.
+- Obsidian desktop and Node.js 22.5 or newer. Harness versions from `dsh` 0.2.2 raise that floor to **Node.js 24.9** themselves — this plugin adds no such requirement of its own.
 - DeepSeek Harness (`@deepseek-ai/dsh`, **requires ≥ 0.1.7-rc.2**) with a configured DeepSeek model.
 - Default port 3180. The regular dsh web uses 3080; the two can run at the same time.
 

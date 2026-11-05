@@ -33,7 +33,7 @@ dsh --profile notes-assistant --port 3180
 
 ## 环境要求
 
-- Obsidian 桌面版，Node.js 22.5 或更新。
+- Obsidian 桌面版，Node.js 22.5 或更新。dsh 0.2.2 起宿主自己把这个下限抬到 **Node.js 24.9**——本插件自身没有这个要求。
 - DeepSeek Harness（`@deepseek-ai/dsh`，**要求 ≥ 0.1.7-rc.2**），并配好 DeepSeek 模型。
 - 默认端口 3180。普通 dsh web 用 3080，两者可以同时运行。
 
