@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 // Aliased: this file already has a local `writeManifest` helper (a fixture that writes an owner marker).
-import { verifyPostureDigests, ensurePresetDeclaration, migrateRetiredPresetRow, stripPresetDeclaration, ensurePosture, ensureProfileManifest, assertHarnessHome, writeManifest as writeInstallManifest } from '../dsh/install.mjs';
+import { verifyPostureDigests, ensurePresetDeclaration, migrateRetiredPresetRow, stripPresetDeclaration, ensurePosture, ensureProfileManifest, assertHarnessHome, writeManifest as writeInstallManifest, absolutizePosturePaths, scaffoldWorkspaceRootExpression } from '../dsh/install.mjs';
 // The contract is the source for "what a profile needs" — assertions below derive from it instead of
 // hardcoding counts that rot the moment a file is added (2026-09-26).
 import { PROFILE_SCAFFOLD_FILES, PRESET_BODY_FILES, POSTURE_SHARED_FILES } from '../dsh/preset/profile-contract.mjs';
@@ -987,6 +987,60 @@ rmSync(vault, { recursive: true, force: true });
   check('migrate: an ABSENT file returns false instead of throwing',
     migrateRetiredPresetRow(join(migHome, 'nope.yml')) === false);
   rmSync(migHome, { recursive: true, force: true });
+}
+
+// ── the path-class posture rows must be ABSOLUTIZED on upgrade ──────────────────────────────────
+//
+// 2026-11-05 (dsh 0.2.2 assessment §3.1). `ensurePosture` KEEPS an existing `cordis.patch.yml` (it is
+// the user's own layer), so a profile installed before this change keeps the BARE
+// `process.env.DSH_WORKSPACE_ROOT ?? … ?? process.cwd()` expression in `sandbox-policy.workspaceRoot`
+// and `fs-sandbox.cwd`. dsh rejects a relative `workspaceRoot` outright and cascades ~15 rows into
+// `pending` — while the boot still prints its token URL, so the UI looks fine and no gate reds.
+// Assertions, in order:
+//   ① the bare expression (SAME-LINE form) is replaced by the scaffold's absolutizing one;
+//   ② the FOLDED form is replaced too — dsh's own config-editor re-serializes and folds these long
+//      `!!js` scalars at ~80 columns, so the one-line spelling is not the only shape on disk;
+//   ③ a user's own absolute literal is left alone (this edits a user-owned file);
+//   ④ the current expression is a no-op (idempotent);  ⑤ an absent file returns false, not a throw.
+{
+  const absHome = mkdtempSync(join(tmpdir(), 'dsh-abs-posture-'));
+  mkdirSync(absHome, { recursive: true });
+  const scaffold = readFileSync(join(repo, 'dsh', 'profile', 'cordis.patch.yml'), 'utf8');
+  const fresh = scaffoldWorkspaceRootExpression(scaffold);
+  check('absolutize: the scaffold exposes its workspaceRoot expression', typeof fresh === 'string' && fresh.length > 0,
+    typeof fresh === 'string' ? `${fresh.length} chars` : String(fresh));
+  check('absolutize: that expression already absolutizes (it is not the bare form)',
+    typeof fresh === 'string' && !/^\s*process\.env\.DSH_WORKSPACE_ROOT\s*\?\?/.test(fresh));
+
+  const BARE = 'process.env.DSH_WORKSPACE_ROOT ?? process.env.DSH_OBSIDIAN_VAULT ?? process.cwd()';
+  const inline = `- id: sandbox-policy\n  config:\n    mode: workspace-write\n    workspaceRoot: !!js ${BARE}\n`
+    + `- id: fs-sandbox\n  config:\n    cwd: !!js ${BARE}\n`;
+  writeFileSync(join(absHome, 'cordis.patch.yml'), inline, 'utf8');
+  const changedInline = absolutizePosturePaths(absHome);
+  const afterInline = readFileSync(join(absHome, 'cordis.patch.yml'), 'utf8');
+  check('absolutize: the BARE same-line expression is replaced in BOTH rows',
+    changedInline === true && !afterInline.includes(BARE) && afterInline.split(fresh).length - 1 === 2,
+    `${afterInline.split(fresh).length - 1} absolutized row(s)`);
+  check('absolutize: a second run is a no-op (idempotent)', absolutizePosturePaths(absHome) === false);
+
+  // The folded shape dsh's config-editor writes (measured on a real profile: long `!!js` scalars wrap).
+  const folded = `- id: sandbox-policy\n  config:\n    workspaceRoot: !!js >-\n      process.env.DSH_WORKSPACE_ROOT ??\n      process.env.DSH_OBSIDIAN_VAULT ?? process.cwd()\n`;
+  writeFileSync(join(absHome, 'cordis.patch.yml'), folded, 'utf8');
+  const changedFolded = absolutizePosturePaths(absHome);
+  const afterFolded = readFileSync(join(absHome, 'cordis.patch.yml'), 'utf8');
+  check('absolutize: the FOLDED expression is replaced too (dsh re-serializes these at ~80 cols)',
+    changedFolded === true && !/process\.env\.DSH_OBSIDIAN_VAULT\s*\?\?\s*process\.cwd/.test(afterFolded)
+      && afterFolded.includes(fresh));
+
+  // A literal the USER chose must survive — the migration is narrow, not a rewrite.
+  const userLiteral = `- id: sandbox-policy\n  config:\n    workspaceRoot: !!js 'E:/their/own/vault'\n`;
+  writeFileSync(join(absHome, 'cordis.patch.yml'), userLiteral, 'utf8');
+  check("absolutize: a user's own absolute literal is left untouched",
+    absolutizePosturePaths(absHome) === false
+      && readFileSync(join(absHome, 'cordis.patch.yml'), 'utf8') === userLiteral);
+  check('absolutize: an ABSENT file returns false instead of throwing',
+    absolutizePosturePaths(join(absHome, 'no-such-profile')) === false);
+  rmSync(absHome, { recursive: true, force: true });
 }
 
 // The CALL SITE, not just the helper: `ensurePresetDeclaration` is what every install path runs, so a

@@ -457,6 +457,101 @@ export function ensurePresetDeclaration(profileRoot) {
 }
 
 /**
+ * Ensure the profile's two PATH-CLASS posture rows absolutize their env-derived value.
+ *
+ * WHY (2026-11-05, dsh 0.2.2 assessment §3.1). `dsh/profile/cordis.patch.yml` feeds
+ * `sandbox-policy.workspaceRoot` and `fs-sandbox.cwd` from `DSH_WORKSPACE_ROOT ?? DSH_OBSIDIAN_VAULT`.
+ * dsh REJECTS a relative `workspaceRoot` outright
+ *
+ *   Error: sandbox-policy: workspace root must be an absolute execution-world path without NUL bytes
+ *
+ * and that cascades into every row injecting `sandboxPolicy` / `fs`. Measured on 0.2.2-rc.1 (and
+ * identically on 0.2.1-rc.5): `dsh: warning: 16 entries did not activate`, `fs` / `workingDirectory` /
+ * `pwsh-sandbox` / `session-controller` pending — **while the boot still printed its token URL and the
+ * web UI opened normally**. The user sees "it works, but it cannot touch any file", and no gate reds.
+ *
+ * The scaffold now absolutizes in the YAML itself (one fix point covering the installer, the Obsidian
+ * bootstrap and a hand-typed relative path). But `ensurePosture` KEEPS an existing `cordis.patch.yml`
+ * — that is the deliberate "KNOWN GAP" above — so a profile installed before this change keeps the old
+ * bare expression forever. This is the narrow upgrade repair for exactly that gap.
+ *
+ * Deliberately NARROW, like `migrateRetiredPresetRow` (this edits a user-owned file):
+ *   · it matches the OLD EXPRESSION as a token sequence, whitespace-tolerant (dsh's config-editor is
+ *     known to re-serialize and FOLD these long `!!js` scalars at ~80 columns, so the literal
+ *     one-line spelling is not the only form on disk);
+ *   · it never touches a row whose value is something else — an absolute path literal, or a `!js`
+ *     expression the user wrote themselves, is left alone;
+ *   · it substitutes the SAME fresh expression the scaffold uses, passed in by the caller, so the
+ *     expression itself has exactly one definition (no second copy to drift);
+ *   · idempotent: the replacement does not match the stale pattern.
+ *
+ * @param {string} text - current `cordis.patch.yml` contents.
+ * @param {string} freshExpression - the absolutizing expression to install (from the scaffold).
+ * @returns {{text: string, changed: boolean}}
+ */
+export function absolutizeWorkspaceRootExpressions(text, freshExpression) {
+  if (typeof text !== "string" || text === "") return { text, changed: false };
+  if (typeof freshExpression !== "string" || freshExpression.trim() === "") return { text, changed: false };
+  const STALE = /process\.env\.DSH_WORKSPACE_ROOT\s*\?\?\s*process\.env\.DSH_OBSIDIAN_VAULT\s*\?\?\s*process\.cwd\(\)/g;
+  // Guard against a "fresh" expression that still contains the stale token run: substituting it would
+  // be a no-op that reports a change (and, worse, could loop if a caller re-ran it).
+  if (STALE.test(freshExpression)) { STALE.lastIndex = 0; return { text, changed: false }; }
+  STALE.lastIndex = 0;
+  const next = text.replace(STALE, () => freshExpression);
+  return { text: next, changed: next !== text };
+}
+
+/**
+ * Pull the `!!js` expression the scaffold uses for `workspaceRoot`.
+ *
+ * Text-level on purpose: `install.mjs` has no YAML parser (the gate that owns YAML structure is
+ * `scripts/check-patch-yaml.mjs`), and the only shape read here is the one this repo itself writes.
+ * Handles both spellings the scaffold may carry — a same-line scalar and a folded `!!js >-` block.
+ *
+ * @param {string} scaffoldText - contents of `dsh/profile/cordis.patch.yml`.
+ * @returns {string|null} the expression, or null when the row or its value cannot be read.
+ */
+export function scaffoldWorkspaceRootExpression(scaffoldText) {
+  if (typeof scaffoldText !== "string") return null;
+  const head = /^([ \t]*)workspaceRoot:[ \t]*!!js[ \t]*(?:>-?|[|][-+]?)?[ \t]*(.*)$/m.exec(scaffoldText);
+  if (head === null) return null;
+  const [, indent, tail] = head;
+  if (tail.trim() !== "") return tail.trim();
+  // Folded block: the value continues on lines indented deeper than the key.
+  const after = scaffoldText.slice(head.index + head[0].length).split("\n").slice(1);
+  const parts = [];
+  for (const line of after) {
+    if (line.trim() === "") { if (parts.length === 0) continue; break; }
+    const leading = /^[ \t]*/.exec(line)[0];
+    if (leading.length <= indent.length) break;
+    parts.push(line.trim());
+  }
+  return parts.length === 0 ? null : parts.join(" ");
+}
+
+/**
+ * Apply {@link absolutizeWorkspaceRootExpressions} to a profile's `cordis.patch.yml`.
+ *
+ * File-level wrapper so every caller (native / `--direct` / `--flat`) repairs the same way, and so the
+ * fresh expression always comes from the SCAFFOLD — one definition, no second copy to drift.
+ *
+ * @param {string} profileRoot - the profile directory.
+ * @returns {boolean} true when the file changed.
+ */
+export function absolutizePosturePaths(profileRoot) {
+  const target = join(profileRoot, "cordis.patch.yml");
+  const scaffold = join(PROFILE_DIR, "cordis.patch.yml");
+  if (!existsSync(target) || !existsSync(scaffold)) return false;
+  const fresh = scaffoldWorkspaceRootExpression(readFileSync(scaffold, "utf8"));
+  if (fresh === null) return false;
+  const current = readFileSync(target, "utf8");
+  const { text, changed } = absolutizeWorkspaceRootExpressions(current, fresh);
+  if (!changed) return false;
+  writeFileSync(target, text, "utf8");
+  return true;
+}
+
+/**
  * Rename the RETIRED preset-registry row id in a profile patch layer.
  *
  * WHY (2026-10-01): `agent-presets` was the 0.1.5-era loader row id. 0.1.7 renamed the shipped row to
@@ -1196,6 +1291,13 @@ async function directInstallProfile(options, dshHome) {
   // duplicate row and broke the composition.) Audit F5: honour --dry-run.
   if (!options.dryRun && ensurePresetDeclaration(profileRoot)) {
     log(options, `[preset] 已把 preset 声明补进 profile 自己的 patch 层：${join(profileRoot, "cordis.patch.yml")}`);
+  }
+  // Same staleness gap, path-class rows: `ensurePosture` kept an existing posture file, so a profile
+  // installed before 2026-11-05 still carries the BARE `process.env… ?? process.cwd()` expression in
+  // `sandbox-policy.workspaceRoot` / `fs-sandbox.cwd` and will hard-fail on any relative vault path.
+  // Same shape as the declaration repair above: narrow, in-place, only-touches-our-own-rows.
+  if (!options.dryRun && absolutizePosturePaths(profileRoot)) {
+    log(options, `[posture] 已把 vault 路径行升级为绝对化表达式：${join(profileRoot, "cordis.patch.yml")}`);
   }
   copyFile(options, join(PROFILE_DIR, "pnpm-workspace.yaml"), join(profileRoot, "pnpm-workspace.yaml"), firstRun);
   copyFile(options, join(PROFILE_DIR, "math-memory-workspace.mjs"), join(profileRoot, "math-memory-workspace.mjs"), true);

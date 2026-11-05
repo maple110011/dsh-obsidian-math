@@ -26,6 +26,8 @@ import * as acorn from 'acorn';
 import { collectDshImportClosure } from '../dsh/client-panel/install-into-profile.mjs';
 import { tmpdir } from 'node:os';
 import { join, dirname, basename } from 'node:path';
+// The installer half of the path-class posture repair; §9 compares it against the template's copy.
+import { absolutizeWorkspaceRootExpressions, scaffoldWorkspaceRootExpression } from '../dsh/install.mjs';
 
 const main = readFileSync('main.js', 'utf8');
 
@@ -121,6 +123,9 @@ const buildNotesAssistantPatch = sliceFunction(main, 'buildNotesAssistantPatch')
 const stripBundleOwnedRows = sliceFunction(main, 'stripBundleOwnedRows');
 const writeNotesAssistantPatch = sliceFunction(main, 'writeNotesAssistantPatch');
 const ensureProfileDeclaration = sliceFunction(main, 'ensureProfileDeclaration');
+// The path-class posture repair (2026-11-05): `bootstrapDshConfig` calls it on every bootstrap, so the
+// harness needs the SHIPPED body — same rule as every other helper here.
+const ensureAbsolutizedPosturePaths = sliceFunction(main, 'ensureAbsolutizedPosturePaths');
 const repairProfileManifestFile = sliceFunction(main, 'repairProfileManifestFile');
 const bootstrapDshConfig = sliceFunction(main, 'bootstrapDshConfig');
 // A′ S4 (Obsidian half): the three helpers the bootstrap's bundle attempt calls. Sliced (not
@@ -220,6 +225,7 @@ const harness = new Function(
     buildNotesAssistantPatch,
     writeNotesAssistantPatch,
     ensureProfileDeclaration,
+    ensureAbsolutizedPosturePaths,
     repairProfileManifestFile,
     // The constants the bundle attempt reads (they live at template scope, outside the sliced functions).
     "const LOCAL_BUNDLE_DIR = '.dsh-math-memory';",
@@ -623,6 +629,53 @@ const fakePlugin = (home, version = '0.7.8', settings = { bundleInstall: false }
   check('...and the two startup self-heals have their OWN try blocks (a refused bootstrap cannot kill vault self-heal)',
     tryBlocks === 2 && /catch[\s\S]*bootstrapVaultTemplates\(this, false\)/.test(handler),
     `${tryBlocks} try blocks`);
+}
+
+// ── 9. the path-class posture repair has TWO implementations that must agree ──────────────────────
+//
+// The installer (`absolutizeWorkspaceRootExpressions` in `dsh/install.mjs`) and the Obsidian bootstrap
+// (`ensureAbsolutizedPosturePaths` in the template) cannot share code: the template is evaluated inside
+// the plugin bundle and cannot import. Two implementations of one rule is precisely how this repo has
+// been burned (AGENTS.md §3.3), so the agreement is asserted rather than trusted.
+//
+// What must agree is the STALE PATTERN — the exact token run being upgraded. If one side stops matching
+// a form the other still produces, half the users get a silently unrepaired profile.
+{
+  const STALE_SOURCE = String.raw`process\.env\.DSH_WORKSPACE_ROOT\s*\?\?\s*process\.env\.DSH_OBSIDIAN_VAULT\s*\?\?\s*process\.cwd\(\)`;
+  const installerSrc = readFileSync(join('dsh', 'install.mjs'), 'utf8');
+  const templateSrc = readFileSync(join('obsidian', 'main.template.js'), 'utf8');
+  check('both repair halves use the SAME stale-expression pattern (installer)',
+    installerSrc.includes(STALE_SOURCE));
+  check('both repair halves use the SAME stale-expression pattern (Obsidian bootstrap)',
+    templateSrc.includes(STALE_SOURCE));
+
+  // Behavioural agreement on the same input, using the TWO shipped bodies.
+  const sample = '    workspaceRoot: !!js process.env.DSH_WORKSPACE_ROOT ?? process.env.DSH_OBSIDIAN_VAULT ?? process.cwd()';
+  const fresh = '(ABS-EXPR)';
+  const installerOut = absolutizeWorkspaceRootExpressions(sample, fresh);
+  // The template's copy is a whole-file function; slice its body and drive it via the same source text.
+  const tmplBody = sliceFunction(main, 'ensureAbsolutizedPosturePaths');
+  const tmp = mkdtempSync(join(tmpdir(), 'dsh-abs-parity-'));
+  const shippedScaffold = readFileSync(join('dsh', 'profile', 'cordis.patch.yml'), 'utf8');
+  const realFresh = scaffoldWorkspaceRootExpression(shippedScaffold);
+  let templateOut = null;
+  try {
+    mkdirSync(join(tmp, 'p'), { recursive: true });
+    writeFileSync(join(tmp, 'p', 'cordis.patch.yml'), sample + '\n', 'utf8');
+    // The template reads the scaffold from EMBEDDED_PRESET; give it the real one.
+    const fn = new Function('existsSync', 'readFileSync', 'writeFileSync', 'join', 'EMBEDDED_PRESET',
+      `${tmplBody}\nreturn ensureAbsolutizedPosturePaths;`)(
+      existsSync, readFileSync, writeFileSync, join,
+      { 'profile-cordis.patch.yml': shippedScaffold });
+    fn(join(tmp, 'p'));
+    templateOut = readFileSync(join(tmp, 'p', 'cordis.patch.yml'), 'utf8');
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+  check('both halves produce the SAME repaired value for the same stale input',
+    typeof realFresh === 'string' && templateOut !== null
+      && templateOut.trim() === sample.replace(/process\.env\.DSH_WORKSPACE_ROOT\s*\?\?\s*process\.env\.DSH_OBSIDIAN_VAULT\s*\?\?\s*process\.cwd\(\)/, () => realFresh).trim(),
+    templateOut === null ? 'template half did not run' : 'compared the real repaired line');
 }
 
 console.log(failed === 0

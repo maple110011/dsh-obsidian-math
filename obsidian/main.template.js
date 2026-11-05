@@ -372,6 +372,76 @@ function ensureProfileDeclaration(profileRoot) {
 }
 
 /**
+ * Upgrade a profile's path-class posture rows to the ABSOLUTIZING `!!js` expression.
+ *
+ * WHY (2026-11-05, dsh 0.2.2 assessment §3.1). `sandbox-policy.workspaceRoot` and
+ * `fs-sandbox.cwd` are fed from `DSH_WORKSPACE_ROOT ?? DSH_OBSIDIAN_VAULT`, and dsh
+ * rejects a relative `workspaceRoot` outright:
+ *
+ *   Error: sandbox-policy: workspace root must be an absolute execution-world path
+ *   without NUL bytes
+ *
+ * which cascades into every row injecting `sandboxPolicy` / `fs`. Measured on
+ * 0.2.2-rc.1: `dsh: warning: 16 entries did not activate`, yet the boot still printed
+ * its token URL and the sidebar opened normally — "it works, but it cannot touch any
+ * file", with no gate red.
+ *
+ * The scaffold now absolutizes in the YAML itself, but `ensureFile` KEEPS an existing
+ * `cordis.patch.yml` (it is the user's own layer), so a profile bootstrapped by an older
+ * `main.js` keeps the bare expression forever. This plugin reloads far more often than
+ * the user reinstalls, so THIS is the path that reaches existing sidebar users.
+ *
+ * Narrow on purpose, exactly like `ensureProfileDeclaration` above: match the OLD token
+ * run (whitespace-tolerant — dsh's config-editor folds these long scalars at ~80 columns,
+ * so the one-line spelling is not the only form on disk), substitute the scaffold's
+ * expression, leave a user's own literal alone, idempotent.
+ *
+ * ⚠️ Keep in step with `absolutizeWorkspaceRootExpressions` / `scaffoldWorkspaceRootExpression`
+ * in `dsh/install.mjs` (the template cannot import it — it is evaluated inside the plugin
+ * bundle). `scripts/check-embedded-writers.mjs` cross-checks the embedded copies.
+ *
+ * @returns true when the file was rewritten.
+ */
+function ensureAbsolutizedPosturePaths(profileRoot) {
+  const target = join(profileRoot, 'cordis.patch.yml');
+  if (!existsSync(target)) return false;
+  const source = EMBEDDED_PRESET['profile-cordis.patch.yml'] ?? '';
+  // Read the fresh expression out of the embedded scaffold: one definition, no second copy.
+  const head = /^([ \t]*)workspaceRoot:[ \t]*!!js[ \t]*(?:>-?|[|][-+]?)?[ \t]*(.*)$/m.exec(source);
+  if (head === null) return false;
+  let fresh = head[2].trim();
+  if (fresh === '') {
+    // Folded block: continuation lines are indented deeper than the key.
+    const after = source.slice(head.index + head[0].length).split('\n').slice(1);
+    const parts = [];
+    for (const line of after) {
+      if (line.trim() === '') { if (parts.length === 0) continue; break; }
+      if ((/^[ \t]*/.exec(line)[0]).length <= head[1].length) break;
+      parts.push(line.trim());
+    }
+    fresh = parts.join(' ');
+  }
+  if (fresh === '') return false;
+  const STALE = /process\.env\.DSH_WORKSPACE_ROOT\s*\?\?\s*process\.env\.DSH_OBSIDIAN_VAULT\s*\?\?\s*process\.cwd\(\)/g;
+  if (STALE.test(fresh)) { STALE.lastIndex = 0; return false; }
+  STALE.lastIndex = 0;
+  let current = '';
+  try {
+    current = readFileSync(target, 'utf8');
+  } catch {
+    return false;
+  }
+  const next = current.replace(STALE, () => fresh);
+  if (next === current) return false;
+  try {
+    writeFileSync(target, next, 'utf8');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Give a profile manifest a non-empty `name` and `version` when it lacks either.
  *
  * WHY: dsh's default-on request extension `plugin-package-inventory-deepseek` resolves
@@ -1854,6 +1924,11 @@ function bootstrapDshConfig(plugin, force = false) {
   // failed. An EXISTING `cordis.patch.yml` is not refreshed above (`ensureFile` keeps user files), so
   // hand it the declaration when it is missing; never touch it otherwise (it also holds the posture).
   if (ensureProfileDeclaration(profileRoot)) written.push('profile/cordis.patch.yml (补上 preset 声明)');
+  // Same "existing file is kept" gap, path-class rows (2026-11-05): a profile bootstrapped
+  // by an older main.js still carries the bare `process.env… ?? process.cwd()` expression,
+  // and dsh HARD-FAILS the sandbox when that resolves to a relative path — while the boot
+  // still prints its token URL, so the user sees a working UI with no file access.
+  if (ensureAbsolutizedPosturePaths(profileRoot)) written.push('profile/cordis.patch.yml (vault 路径行绝对化)');
   if (ensureFile(join(profileRoot, 'pnpm-workspace.yaml'), EMBEDDED_PRESET['profile-pnpm-workspace.yaml'], force)) written.push('profile/pnpm-workspace.yaml');
   if (ensureFile(join(profileRoot, 'math-memory-workspace.mjs'), EMBEDDED_PRESET['profile-math-memory-workspace.mjs'], true)) written.push('profile/math-memory-workspace.mjs');
   writeNotesAssistantPatch(plugin, home);

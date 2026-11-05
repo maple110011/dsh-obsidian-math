@@ -199,5 +199,80 @@ for (const file of candidates) {
     clientRow === null ? `在 dsh/profile/${OVERLAY_FILE} 里没找到 name 行` : `name=${clientRow[1]} 期望=${CLIENT_PKG}`);
 }
 
+// ── 跨文件：路径类 `!!js` 表达式必须**产出绝对路径** ────────────────────────
+//
+// WHY（2026-11-05，dsh 0.2.2 适配评估 §3.1）。`dsh/profile/cordis.patch.yml` 的
+// `sandbox-policy.workspaceRoot` 与 `fs-sandbox.cwd` 由环境变量决定，而 dsh 的
+// `dsh-sandbox-policy` 对前者是**硬拒绝**相对路径：
+//
+//   sandbox-policy: workspace root must be an absolute execution-world path without NUL bytes
+//
+// 连锁后果实测（0.2.2-rc.1）：`dsh: warning: 16 entries did not activate`，`fs` /
+// `workingDirectory` / `pwsh-sandbox` / `session-controller` 全部 pending —— **而 boot
+// 仍然打印带 token 的地址、web UI 照常打开**。用户看到"能用，但一个文件都动不了"。
+// 这正是本仓库反复记的"看退出码而非结构"（坑 89 同族），而且**任何门禁都不会红**：
+// YAML 本身完全合法，表达式在绝对路径下也完全正确。
+//
+// 所以这里做的是**真的求值**那个 `!!js` 表达式（用假的 `process`），喂它相对路径，
+// 断言结果仍是绝对路径。只钉一条性质，不规定实现：谁来负责绝对化都行（表达式自己算、
+// 或将来改成安装器落盘时 resolve），只要相对输入不再产出相对输出。
+//
+// ⚠️ 变异验证（改完必做）：把表达式换回裸的
+// `process.env.DSH_WORKSPACE_ROOT ?? process.env.DSH_OBSIDIAN_VAULT ?? process.cwd()`，
+// 这条必须红。
+{
+  /** dsh 要求绝对路径的键（`workspaceRoot` 是硬要求；`cwd` 随同一份策略走）。 */
+  const ABSOLUTE_KEYS = ['workspaceRoot', 'cwd'];
+  const isAbsolutePath = (p) => /^(?:[A-Za-z]:[\\/]|[\\/])/.test(p);
+
+  /**
+   * 求值一个 `!!js` 表达式，`process` 换成本测试的假对象。
+   * 与 dsh loader 的真实求值形态一致（`new Function("ctx","expr",'with(ctx){return eval(expr)}')`
+   * 里 `process` 来自全局）——这里直接把它作为参数注入，等价且可测。
+   */
+  const evaluateWith = (expression, fakeProcess) => new Function('process', `return (${expression})`)(fakeProcess);
+  const fakeProcess = (env, cwd, platform) => ({ env, cwd: () => cwd, platform });
+
+  /** 收集 (file, key, expression)：`!!js` 被 strip 后是普通字符串标量，所以值就是表达式文本。 */
+  const collect = (node, hit, file) => {
+    if (node === null || typeof node !== 'object') return;
+    if (Array.isArray(node)) { for (const item of node) collect(item, hit, file); return; }
+    for (const [key, value] of Object.entries(node)) {
+      if (ABSOLUTE_KEYS.includes(key) && typeof value === 'string' && /process\.env\./.test(value)) hit.push({ file, key, expression: value.trim() });
+      else collect(value, hit, file);
+    }
+  };
+  const targets = [];
+  for (const file of candidates) {
+    try {
+      collect(load(stripCustomTags(readFileSync(file, 'utf8').replace(/\r\n/g, '\n'))), targets, rel(file));
+    } catch { /* 解析失败已在上面报过 */ }
+  }
+
+  // 空集是"这条门禁什么都没比"——必须自己红，否则删掉表达式也能全绿。
+  check('有路径类 `!!js` 表达式需要求值（workspaceRoot / cwd）', targets.length > 0,
+    targets.length === 0 ? '一个都没找到 —— 提取器坏了，或那两行被删了（沙箱会退回 dsh 默认根，vault 不再受保护）' : `${targets.length} 处`);
+
+  // 相对输入必须被绝对化。cwd 用平台原生的 home 形态，确保拼出来的是绝对路径。
+  const RELATIVE_INPUTS = [
+    ['win32', fakeProcess({ DSH_WORKSPACE_ROOT: 'vault' }, 'E:\\software\\x', 'win32'), 'vault'],
+    ['win32', fakeProcess({ DSH_WORKSPACE_ROOT: '.\\vault' }, 'E:\\software\\x', 'win32'), '.\\vault'],
+    ['win32', fakeProcess({ DSH_OBSIDIAN_VAULT: 'vault' }, 'E:\\software\\x', 'win32'), 'vault'],
+    ['posix', fakeProcess({ DSH_WORKSPACE_ROOT: 'vault' }, '/home/u', 'linux'), 'vault'],
+    ['posix', fakeProcess({ DSH_OBSIDIAN_VAULT: 'rel/dir' }, '/home/u', 'linux'), 'rel/dir'],
+  ];
+  for (const { file, key, expression } of targets) {
+    const bad = [];
+    for (const [label, proc, input] of RELATIVE_INPUTS) {
+      let got;
+      try { got = evaluateWith(expression, proc); }
+      catch (error) { bad.push(`${label} 求值抛错(${input}): ${error.message}`); continue; }
+      if (typeof got !== 'string' || !isAbsolutePath(got)) bad.push(`${label} ${JSON.stringify(input)} -> ${JSON.stringify(got)}`);
+    }
+    check(`${file}: ${key} 的表达式把相对路径绝对化（否则 dsh 拒绝启动沙箱）`, bad.length === 0,
+      bad.length === 0 ? `相对输入 ${RELATIVE_INPUTS.length} 例全部产出绝对路径` : bad.join(' / '));
+  }
+}
+
 console.log(`__CHECKS__ ${passed}/${total}`);
 process.exit(passed === total ? 0 : 1);
