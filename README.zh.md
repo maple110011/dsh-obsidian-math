@@ -68,7 +68,7 @@ vault/
 开发命令：
 
 ```bash
-npm test          # 语法 + 481 项零 token 回归 + 路由回归（70 项路由断言） + 侧栏认证握手回归（8 项，对真实 dsh）+ 侧栏反代回归（24 项）+ 安装器 e2e（漂移检测）
+npm test          # 语法 + 487 项零 token 回归 + 路由回归（70 项路由断言） + 侧栏认证握手回归（8 项，对真实 dsh）+ 侧栏反代回归（24 项）+ 安装器 e2e（漂移检测）
 npm run qa        # 引擎探针（不花 API 钱）
 node scripts/build-obsidian.mjs   # 改共享文件后重建 main.js
 ```

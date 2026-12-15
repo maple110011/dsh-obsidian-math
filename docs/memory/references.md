@@ -203,3 +203,17 @@
 - arXiv:2607.05794 原文细读；
 - MemGPT / Letta 的 tiered context 与自编辑记忆（评估中作为对照）；
 - HyDE / Rewrite-Retrieve-Read（Dual RAG 提到查询改写的前作，用于 embedding 后端的查询侧增强）。
+---
+
+## 2026-12-15 最新检索索引（摘要级）
+
+本轮为回答“agent 记忆系统还能往哪提升”而重新检索 2024–2026 的综述、评测、读写管理与安全文献，共核对约 40 条（两路检索去重后）。**完整评估、证据强度与提升方向见 [agent-memory-update-2026-12-15.md](agent-memory-update-2026-12-15.md)**；本节只留索引，不复述长摘要。以下均为 arXiv abs/官方页的元数据或摘要级核对，未读全文/未复现。
+
+- 综述：Memory in the Age of AI Agents `arXiv:2512.13564`；A Survey of Agent Memory in the Second Half `arXiv:2602.06052`；Memory for Autonomous LLM Agents `arXiv:2603.07670`；AI Meets Brain `arXiv:2512.23343`。
+- 评测：LongMemEval `arXiv:2410.10813`；MemoryAgentBench `arXiv:2507.05257`；MemBench `arXiv:2506.21605`；Mem2ActBench `arXiv:2601.19935`；MemoryArena `arXiv:2602.16313`；BEMULA `arXiv:2610.18052`；STALE `arXiv:2605.06527`；From Recall to Forgetting (FAMA) `arXiv:2604.20006`；LongMemEval-V2 `arXiv:2605.12493`。
+- 系统与失效：Zep `arXiv:2501.13956`（旧边失效但保留历史）；CALM `arXiv:2610.38573`（持久保留与 query-time 准入解耦）；In Sight, But Out of Mind `arXiv:2607.29433`（偏好被回忆后只有约三分之二被应用）；When Retrieval Is Not Enough `arXiv:2610.36308`（预算/过期事实干扰）；APDMem `arXiv:2610.02472`（渐进披露）；MemMachine `arXiv:2604.04853`（检索期调参）。
+- 程序性与来源安全：Memp `arXiv:2508.06433`；ReasoningBank `arXiv:2509.25140`；ACE `arXiv:2510.04618`；From Interaction Traces to Persistent Skills `arXiv:2609.04869`；Utility Under Attack `arXiv:2608.21230`；MemoryGraft `arXiv:2512.16962`；AgentPoison `arXiv:2407.12784`；MEXTRA `arXiv:2502.13172`。
+- 弱证据/特殊来源：Keep the Receipts（NeurIPS 2026 AgenticOS Workshop poster，[官方页](https://neurips.cc/virtual/2026/loc/sydney/166766)，未见 arXiv）；Letta MemFS 官方文档（Markdown + YAML + git 的分层记忆，默认无向量库）。
+- 主要启发：①“被取代”不等于“该删”，下一步先补显式历史视图与查询时时效/冲突门控，而不是自动删除；②要测记忆利用率与更新后旧值干扰，不只测检索命中；③来源/verified 是信任边界，不是真实性证明；④不引入逐轮 LLM 抽取、embedding、图数据库或 RL 记忆管理。
+
+扩大范围与逐条核对记录：本轮两个临时笔记文件分别位于工作区 `._work/lit-general-notes.md` 与 `._work/lit-plugin-notes.md`（不随仓库发布）；入库的可复核书目和判断以 [agent-memory-update-2026-12-15.md](agent-memory-update-2026-12-15.md) 为准。

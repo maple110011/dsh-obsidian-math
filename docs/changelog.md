@@ -8,6 +8,29 @@
 - [`changelog-2026-Q3.md`](changelog-2026-Q3.md) —— 2026-08 ～ 2026-09 的历史分段（只读）
 - 本文件 = **2026-10 起**（最新在上；新条目追加在本索引之后）
 
+## 2026-12-15 · 热路径性能优化与最新 agent memory 文献评估（**已实现**）
+
+**触发**：用户报告 preset 界面仍显示 `cannot get property "root" without inject`，并要求落实上一节性能建议、检索 agent 记忆系统最新文献。性能目标仍是守住“同一合成夹具输出逐字节一致、排序不回归、零模型 token”。
+
+### 预设报错复核
+
+- 仓库源码自 `29a4c6f` 起已经无 `ctx.root` 读取（只在注释里说明原因），真实 DSH 的 preset 装载回归 26/26、全新自建 profile 10/10 通过。
+- 但本机 `notes-assistant` 的 `.dsh-math-memory` 与 `node_modules/dsh-math-memory` 仍是 2026-11-18 的 0.8.2 旧文件，`note-tools.mjs` 第 61 行仍读取 `ctx.root`；因此 preset 界面显示的是**已部署旧包**的报错，不是当前源码回归。随后尝试用同一安装器离线刷新该 profile，但沙箱拒绝写入工作区外路径（`EPERM`）；申请更宽权限后等待审批超时，部署文件仍未改变。因此**当前界面依旧报旧包的错，源码修复要等用户在本机终端执行** `node dsh/install.mjs install --direct --force --profile notes-assistant` 才生效。该命令不改 vault，也不应改用户配置；不要删除 vault 记忆。
+
+### 性能优化
+
+1. **文本/卡片/备忘录 revision 缓存（`math-memory.mjs`）**：`MemoryEngine` 新增 `#readCache`（文本与卡片元数据）和 `#memoCache`（正文、分词、docFreq）；配置、profile/topics/notation/working、记录/模板索引、备忘录在同进程内用 `mtimeNs:ctimeNs:size` revision 校验，未变就跳过读取与分词。`buildMemorySection` 和 `memoDigest` 的新缓存参数是可选的，原有纯函数测试路径不变。文件改了以后下一次组装会重新读并更新缓存。
+2. **会话日志扫描移出每次组装（`math-memory.mjs`）**：`getDialogueIndex` 首次或切换 vault 时仍同步扫描并保留既有指纹/磁盘缓存语义；同 vault 之后以 15 秒间隔用 `setTimeout(0)` 在事件循环中后台复核来源，`systemPrompt.section` 只读最近已提交的快照。`dispose()` 通过 `ctx.effect` 清理 timer；索引缓存现在带 vault root，防止 15 秒内切换工作区时拿到上一个 vault 的历史线索。
+3. **`note_recall` 分词/词频缓存（`note-tools.mjs`）**：`readNoteTextCached` 返回解析后的 version/size，按 `version+size` 缓存 buildRecallDoc 结果、composePassage、tokens、tokenSet 和 tokenFreq。BM25 在单次排序内共享 query token frequency，`rankRecallDocuments` 仍接受原参数；缓存键与排序结果由新增测试逐字比对。原文与缓存超限仍沿用原来的清理/重建方式。
+
+**同夹具实测（Node v24.24.0；240 记录卡/80 模板/120 episode/60 备忘录/120 日志/300 笔记；本机噪声下取中位）**：热身后 `memorySection.text` 从原评估的 **116.2 ms** 降到 **12.4 ms**（12 次中位，范围 11.7–13.8 ms）；每次从 **94 次 `readFileSync`、120 次 `statSync`、125 次 `readdirSync`、10 次 `existsSync`** 变为 **0 次读文件、95 次 `statSync`、3 次 `readdirSync`、1 次 `existsSync`**，注入文本仍为 9,603 字符并与预热结果相同。独立的 688 文档排序微基准（传缓存 vs 每次重分词）从 **23.98 ms** 降到 **11.11 ms**，前三名和分数相同。**端到端 `note_recall` 热调用 184.0 ms，原评估为 178.6 ms，没有观察到可靠改善**：该探针的模拟 `listDir` 会为 20 个目录逐项做真实异步 stat，这层 I/O 仍是热路径主成本；不能把分词缓存的微基准收益说成端到端提速。
+
+**验证**：`test-memory` 从 481 增至 **487/487**（新增 memo 缓存复用与同大小改写失效、派生 passage/token 的排序/BM25 等价、静态章节缓存重复输出与同大小改写失效 6 条）；`scripts/qa/run.mjs` 的仿真 vault 探针 **8/8 PASS**；主 bundle 已 `node scripts/build-obsidian.mjs` 重建（`main.js` 889,875 字节）。全量 `npm test` 最终是 **52/55 通过、1 SKIP、2 FAIL**：失败仍是本机环境边界（`installer e2e` 的捕获型子进程 `status=null`；`link server` 拿不到 Chromium page target），SKIP 是 `panel auth e2e` 环境不允许 dsh 子进程写自身状态文件；这两条 FAIL 与改动前基线相同，不能算通过。
+
+### 文献评估
+
+新增 [agent-memory-update-2026-12-15.md](memory/agent-memory-update-2026-12-15.md)：先看综述/评测/系统的文献地图，再给五条按优先级的提升方向（时间有效性 + 查询时准入；记忆利用率闭环；能力矩阵评测 harness；来源/投毒边界；预算感知渐进披露与程序性记忆版本化），并写明不采纳逐轮 LLM 抽取、embedding、RL 与自动删除的原因。详细论证与证据强度见该文，[references.md](memory/references.md) 末尾只保留摘要级索引。全部为 2026-12-15 的摘要级检索，未复现实验；新增 backlog 四项为候选，不冒称已实现。
+
 ## 2026-12-15 · 适配 dsh 0.3.0-rc.1：修复预设装载、路由准入、提示词注册与笔记缓存（**已实现**）
 
 **触发**：用户要求全面评估插件并为当前 DSH 完成适配，同时给出性能优化建议。本轮读取本机安装的 `@deepseek-ai/dsh` 版本（`0.3.0-rc.1`）、安装包里的 `docs/upgrade-guide/README.md` 及对应源码，从上次报告的 `0.2.2-rc.1` 逐节核对到当前版本。完整判定、读数和复现入口见 [dsh-0.3.0-rc.1-assessment-2026-12-15.md](dsh-0.3.0-rc.1-assessment-2026-12-15.md)。

@@ -285,7 +285,12 @@ export { parseHookFrontmatter };
 // Current dsh FsInfo/FsDirEntry expose an opaque `version` token (no mtimeMs),
 // so comparing only size would return stale text after a same-size edit.
 const NOTE_CACHE_LIMIT = 5000;
+const NOTE_RECALL_CACHE_LIMIT = 2000;
 const noteReadCache = new Map(); // rootPath -> Map<relPath, {version, size, raw}>
+const noteRecallCorpusCache = new Map(); // rootPath -> Map<view:rel, {version, size, doc, passage, tokens, tokenSet}>
+// Tokenized recall docs are derived solely from a versioned document. Caching
+// them removes the every-query tokenization/Set build that used to dominate a
+// warm note_recall; the raw-text cache above stays the smaller, shared layer.
 
 export function cacheEntryFresh(entry, version, size) {
   return entry !== undefined && entry !== null
@@ -321,7 +326,7 @@ async function readNoteTextCached(ctx, rootPath, note, signal) {
     size = typeof info.size === "number" ? info.size : -1;
   }
   const hit = cache.get(note.path);
-  if (cacheEntryFresh(hit, version, size)) return hit.raw;
+  if (cacheEntryFresh(hit, version, size)) return { raw: hit.raw, version: hit.version, size: hit.size };
   let raw;
   try {
     raw = await ctx.fs.readText(note.target, signal);
@@ -330,7 +335,7 @@ async function readNoteTextCached(ctx, rootPath, note, signal) {
   }
   cache.set(note.path, { version, size, raw });
   if (cache.size > NOTE_CACHE_LIMIT) noteReadCache.delete(rootPath); // rebuild lazily on a huge vault
-  return raw;
+  return { raw, version, size };
 }
 
 function cleanTagToken(token) {
@@ -578,11 +583,14 @@ export function computeCorpusStats(tokenizedDocs) {
  * Query repetition is honored (each query occurrence adds its own term),
  * document repetition saturates.
  */
-export function bm25Score(queryTokens, docTokens, stats, k1 = 1.2, b = 0.75) {
+export function bm25Score(queryTokens, docTokens, stats, k1 = 1.2, b = 0.75, cached = undefined) {
   if (queryTokens.length === 0 || docTokens.length === 0 || stats.docCount === 0) return 0;
-  const qFreq = tokenFrequencies(queryTokens);
-  const dFreq = tokenFrequencies(docTokens);
-  const docLen = docTokens.length;
+  // `cached` lets note_recall reuse the per-document token-frequency map and
+  // compute the query frequencies once per ranking, rather than rebuilding both
+  // Maps inside every document's score call.
+  const qFreq = cached?.queryFreq ?? tokenFrequencies(queryTokens);
+  const dFreq = cached?.docFreq ?? tokenFrequencies(docTokens);
+  const docLen = cached?.docLen ?? docTokens.length;
   const lengthNorm = 1 - b + b * (docLen / Math.max(1, stats.avgLen));
   let score = 0;
   for (const [token, qCount] of qFreq) {
@@ -864,7 +872,7 @@ const KIND_CORPUS_WEIGHT = { "episode-index": 0.4, "theorem-index": 0.7 };
  * @returns `{ mode, operator, matches, passages, docTokens }`
  */
 export function rankRecallDocuments(docs, query, options = {}) {
-  const { tag = "", operator = null, limit = RECALL_DEFAULT_MAX_RESULTS, passages: givenPassages, docTokens: givenTokens, viewPool = "bag" } = options;
+  const { tag = "", operator = null, limit = RECALL_DEFAULT_MAX_RESULTS, passages: givenPassages, docTokens: givenTokens, viewPool = "bag", derived = undefined } = options;
   const safeLimit = Math.min(Math.max(1, Number.isFinite(limit) ? Math.trunc(limit) : RECALL_DEFAULT_MAX_RESULTS), RECALL_HARD_MAX_RESULTS);
   const queryTokens = tokenize(query);
 
@@ -875,9 +883,10 @@ export function rankRecallDocuments(docs, query, options = {}) {
     kept.push(doc);
   }
 
-  const passages = givenPassages ?? kept.map((doc) => composePassage(doc.kind, doc));
-  const docTokens = givenTokens ?? passages.map((passage) => tokenize(passage));
-  const docTokenSets = docTokens.map((tokens) => new Set(tokens));
+  const useDerived = derived !== undefined && givenPassages === undefined && givenTokens === undefined;
+  const passages = givenPassages ?? kept.map((doc) => (useDerived ? derived.get(doc)?.passage : undefined) ?? composePassage(doc.kind, doc));
+  const docTokens = givenTokens ?? kept.map((doc, i) => (useDerived ? derived.get(doc)?.tokens : undefined) ?? tokenize(passages[i]));
+  const docTokenSets = kept.map((doc, i) => (useDerived ? derived.get(doc)?.tokenSet : undefined) ?? new Set(docTokens[i]));
   const shape = (entry, score) => ({
     path: entry.doc.rel,
     kind: entry.doc.kind,
@@ -984,8 +993,13 @@ export function rankRecallDocuments(docs, query, options = {}) {
         };
       })()
     : null;
+  const queryFreq = maxPooled === null ? tokenFrequencies(queryTokens) : undefined;
   const rawScores = maxPooled === null
-    ? kept.map((doc, i) => bm25Score(queryTokens, docTokens[i], corpusStats))
+    ? kept.map((doc, i) => bm25Score(queryTokens, docTokens[i], corpusStats, 1.2, 0.75, {
+      queryFreq,
+      docFreq: useDerived ? derived.get(doc)?.tokenFreq : undefined,
+      docLen: useDerived ? derived.get(doc)?.tokens.length : undefined
+    }))
     : maxPooled.raw;
   // NOT `Math.max(1e-9, ...rawScores)`: the spread pushes every score onto the
   // stack, so a vault that enumerates a few hundred thousand docs would die with
@@ -1548,9 +1562,9 @@ export async function apply(ctx, config) {
         notePaths.set(note.path.toLowerCase().replace(/\.md$/i, ""), note.name);
       }
       for (const note of notes) {
-        const raw = await readNoteTextCached(ctx, rootPath, note, exec?.signal);
-        if (raw === null) continue;
-        for (const target of extractWikiLinks(raw)) {
+        const read = await readNoteTextCached(ctx, rootPath, note, exec?.signal);
+        if (read === null) continue;
+        for (const target of extractWikiLinks(read.raw)) {
           const sources = backlinks.get(target) ?? [];
           if (!sources.some((source) => source.toLowerCase() === note.name.toLowerCase())) sources.push(note.name);
           backlinks.set(target, sources);
@@ -1704,14 +1718,37 @@ export async function apply(ctx, config) {
       // One walk covers notes AND memory (no .deepseek exclusion here).
       const notes = await listNotes(ctx, rootTarget, exec?.signal, cfg.excludePatterns);
       const docs = [];
+      const derived = new WeakMap();
+      const previousCorpus = noteRecallCorpusCache.get(rootPath);
+      const nextCorpus = new Map();
       for (const note of notes) {
-        const raw = await readNoteTextCached(ctx, rootPath, note, exec?.signal);
-        if (raw === null) continue;
-        const doc = buildRecallDoc(note.path, raw, { includeArchived });
-        if (doc !== null) docs.push(doc);
+        const read = await readNoteTextCached(ctx, rootPath, note, exec?.signal);
+        if (read === null) continue;
+        // Tokenization depends only on the document revision, not on the query.
+        // Keep the parsed doc + passage + token arrays across note_recall calls
+        // while the host's version/size token and archive-view stay unchanged.
+        const cacheKey = `${includeArchived ? "archived" : "live"}:${note.path}`;
+        let entry = previousCorpus?.get(cacheKey);
+        if (!cacheEntryFresh(entry, read.version, read.size) || entry.includeArchived !== includeArchived) entry = undefined;
+        if (entry === undefined) {
+          const doc = buildRecallDoc(note.path, read.raw, { includeArchived });
+          entry = { path: note.path, version: read.version, size: read.size, includeArchived, doc };
+        }
+        if (entry.doc === null) { nextCorpus.set(cacheKey, entry); continue; }
+        if (entry.tokens === undefined) {
+          entry.passage = composePassage(entry.doc.kind, entry.doc);
+          entry.tokens = tokenize(entry.passage);
+          entry.tokenSet = new Set(entry.tokens);
+          entry.tokenFreq = tokenFrequencies(entry.tokens);
+        }
+        nextCorpus.set(cacheKey, entry);
+        docs.push(entry.doc);
+        derived.set(entry.doc, entry);
       }
+      if (nextCorpus.size > NOTE_RECALL_CACHE_LIMIT) nextCorpus.clear();
+      noteRecallCorpusCache.set(rootPath, nextCorpus);
 
-      const ranked = rankRecallDocuments(docs, query, { tag, operator, limit });
+      const ranked = rankRecallDocuments(docs, query, { tag, operator, limit, derived });
 
       // Hook stats migration (memory v3): the unified entry records hits for
       // hook cards; the daily audit merges them back into uses/last_used. A hit
@@ -1841,9 +1878,9 @@ export async function apply(ctx, config) {
       const docs = [];
       for (const note of notes) {
         if (classifyVaultDoc(note.path) !== "strategy") continue;
-        const raw = await readNoteTextCached(ctx, rootPath, note, exec?.signal);
-        if (raw === null) continue;
-        const doc = buildRecallDoc(note.path, raw);
+        const read = await readNoteTextCached(ctx, rootPath, note, exec?.signal);
+        if (read === null) continue;
+        const doc = buildRecallDoc(note.path, read.raw);
         if (doc === null || doc.strategy === "") continue;
         docs.push(doc);
       }

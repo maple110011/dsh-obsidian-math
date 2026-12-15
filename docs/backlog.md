@@ -28,8 +28,10 @@
 | 自指式断言收口 | 把「import 常量再断言」与残留魔法数（`cards === 5` 等）改为独立推导或从清单注入 | 低 |
 | `engine-probe` ground truth 夹具化 | 真实 vault 的用例抽象成合成 vault 等价语料；保留本机真实探针作验收。当前真实库 11/12 的红项是 vault 内容漂移 | 中 |
 | hook 卡审计重复读 | `writeGain` 复用审计已读的文本，去掉每卡多一次 `readFileSync`（每日一次、卡片百级，非热路径） | 低 |
-| 记忆章节每轮重算（性能，P1） | 合成夹具实测热调用一轮 `sectionForAgent` 中位 116 ms、94 次 `readFileSync`；先按宿主 fs version 缓存 `memoDigest` 的读取/分词和 `buildMemorySection` 的静态段，再处理每轮日志目录扫描。验收用同一夹具：注入文本保持一致，每轮读文件数降到个位数。 | 中 |
-| `note_recall` 全量重新分词（性能，P2） | 原文缓存本轮已迁移到宿主 fs version token 并省掉逐篇 stat；热调用仍每次重分词全部候选。下一步按 version+size 缓存每篇 token 与 docFreq、查询时只算分，并先补排序不回归的确定性基准。 | 中 |
+| 时间有效性 + 查询时准入（P1） | 给有时效的记录/模板增加可选 `valid_from`、`valid_to`、`learned_at`，把当前视图与显式历史视图分开；保留 superseded，用 `depends_on` 输出下游复核。依据与验收见 [agent-memory-update-2026-12-15.md](memory/agent-memory-update-2026-12-15.md) §5；先写本地测试再动排序。 | 中 |
+| 记忆利用率闭环指标（P1） | 在 `hook.gain`、`verified`、`uses` 上补“命中→引用/采纳→用户裁决或任务通过”的本地统计与 10–20 条数学任务；零 token、不用 LLM judge，数据不足前只报告不改排序。 | 中 |
+| 能力矩阵本地评测 harness（P2） | 扩 `scripts/qa`：更新后旧值干扰、时间推理、拒答、归档/选择性遗忘、隐式冲突、跨 episode、预算与延迟；参考 LongMemEval、MemoryAgentBench、MemBench、STALE、BEMULA。 | 中 |
+| 记忆投毒与来源信任边界复核（P2） | 复用 origin/verified 台账，检查构造的来源/失败经验能否进入 strategy/template，补冲突与隔离用例；不把来源等级当真实性证明。 | 中 |
 | 3 类陷阱压力样例进引擎探针 | 造 Cognitive Bias / Task Boundary / Trauma 的数学版 ground truth 进 `scripts/qa/engine-probe.mjs` | 中 |
 | home 层 patch 同 id 检测 | 启动/安装时检测 `$DSH_HOME/cordis.patch.yml` 是否与插件 posture 同 id（0.2.0 起 home 层压过 profile 层）；有则**点名提示**，不自动改用户文件 | 中 |
 | `defaultPreset` 支点加固 | 组合出的沙箱/审批默认值目前只靠 `defaultPreset: math-memory-locked` 通过启动检查；给 preset 表补一行反向映射（安全配置需单独拍板） | 低 |

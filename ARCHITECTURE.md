@@ -46,7 +46,7 @@
 | `scripts/build-obsidian.mjs` | 把模板 + dsh/ 共享文件嵌入 `main.js`（CRLF 归一化，CI 重建一致性门禁） |
 | `scripts/deploy-local.mjs` | 本机一键部署（gitignore，机器特定路径；备份 + 三路安装 + 验证） |
 | `scripts/qa/` | **QA 工具链**：`engine-probe.mjs`（零 token 召回断言 + 可达性分层/池化 A/B）、`e2e.mjs`（真实会话验收，含 API 级 token 计量）、`cases.json`、`run.mjs`；方法论见 `docs/memory/testing.md` |
-| `scripts/test-memory.mjs` | 零 token 回归（481 断言，进 `npm test`） |
+| `scripts/test-memory.mjs` | 零 token 回归（487 断言，进 `npm test`） |
 | `scripts/test-panel-routes.mjs` | `/memory-panel` 路由信任边界回归（70 断言：跨源拒绝、root 锚定（含**未配置**时拒绝调用方 root）、token、字段校验、写入型端点；进 `npm test`） |
 | `scripts/test-panel-auth.mjs` | 侧栏握手端到端（8 断言，对**真实 dsh**：内部端口 + token → 反代兑换 → 界面/资源/API/WebSocket 全通；未装 dsh 或环境不允许子进程写自身状态时 SKIP） |
 | `scripts/test-panel-proxy.mjs` | 侧栏反代回归（权威 cookie、Host 保真、401 透传、升级转发、接线断言 + **笔记链接拦截器**注入；共 24 条断言） |
@@ -89,10 +89,12 @@
 
 两条路径独立演化；唯一协调点 = hook schema 变更（版本化）。详见 [docs/memory/retrieval-v3.md](docs/memory/retrieval-v3.md) §3.5。
 
+**性能缓存（2026-12-15）**：记忆章节与 `note_recall` 在当前插件实例内按文件 revision / 宿主 `version+size` 复用解析、分词和词频；会话日志扫描在首次或切换 vault 时同步，之后由 15 秒 timer 后台复核，提示词只读最近快照。实测和失效约定见 [docs/dsh-0.3.0-rc.1-assessment-2026-12-15.md](docs/dsh-0.3.0-rc.1-assessment-2026-12-15.md) §7 与 [docs/memory/design.md](docs/memory/design.md) §7。
+
 ## 4. 常用命令
 
 ```bash
-npm test                        # 语法 + 481 项回归 + 70 项路由回归 + 8 项认证 + 反代回归（24 项）+ 安装器 e2e（含漂移检测）+ 通道归属锚点回归 + preset 体文件清单/声明/客户端包布局/插件卡片素材。汇总为三态（ok / SKIP / FAIL）并列出被跳过的门禁——SKIP 不等于通过
+npm test                        # 语法 + 487 项回归 + 70 项路由回归 + 8 项认证 + 反代回归（24 项）+ 安装器 e2e（含漂移检测）+ 通道归属锚点回归 + preset 体文件清单/声明/客户端包布局/插件卡片素材。汇总为三态（ok / SKIP / FAIL）并列出被跳过的门禁——SKIP 不等于通过
 npm run qa                      # 引擎探针（零 token，12 组召回断言 + 可达性分层/池化 A/B）
 npm run qa:e2e                  # 引擎探针 + 真实会话端到端（烧真实 tokens，含 API 级计量）
 node scripts/build-obsidian.mjs # 重建 main.js（改 dsh/ 或模板后必跑）

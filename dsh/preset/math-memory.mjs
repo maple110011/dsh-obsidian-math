@@ -78,6 +78,11 @@ const CACHE_FILE = join(CACHE_DIR, "dialogue-index.json");
 const DIALOGUE_INDEX_VERSION = 2;
 const LOG_SUFFIX = ".jsonl.zstd";
 const MAX_LOG_FILES = 20;
+// After the first synchronous load, validate the dialogue-history source set
+// from a timer at most this often. A prompt assembly then returns the already
+// built index instead of walking/statting every session log again. An explicit
+// force (or the first call) still scans synchronously.
+const DIALOGUE_SCAN_INTERVAL_MS = 15_000;
 // Layered injection budget (arXiv:2606.24775): the prompt carries navigation
 // layers only; raw evidence lives on disk and is reached through note_recall
 // (discovery) plus read/grep (precision, see the routing lines below).
@@ -985,18 +990,53 @@ function appendEpisodeIndex(root, stem, title) {
   }
 }
 
-// ── durable vault memory files ──────────────────────────────────────────────
-
-function readMemoryFile(root, relativePath, maxChars) {
-  const path = join(root, relativePath);
-  if (!existsSync(path)) return "";
+/**
+ * Cheap file revision token for the per-engine read cache. Node's bigint stats
+ * expose nanosecond mtime/ctime; ctime also catches a same-mtime in-place
+ * rewrite on platforms where that can happen. Missing/unreadable files return
+ * "" and are never cache hits.
+ */
+function fileRevision(path) {
   try {
-    return clip(readFileSync(path, "utf8").trim(), maxChars);
+    const st = statSync(path, { bigint: true });
+    return `${st.mtimeNs}:${st.ctimeNs}:${st.size}`;
   } catch {
     return "";
   }
 }
 
+function readTextCached(path, cache) {
+  const revision = fileRevision(path);
+  const texts = cache?.texts;
+  if (revision === "") {
+    // stat already proved the file absent/unreadable; do not raise and catch an
+    // ENOENT read on every prompt assembly (working.md is commonly absent).
+    texts?.delete(path);
+    return "";
+  }
+  if (texts !== undefined) {
+    const hit = texts.get(path);
+    if (hit !== undefined && hit.revision === revision) return hit.text;
+  }
+  let text = "";
+  try {
+    text = readFileSync(path, "utf8");
+  } catch {
+    return "";
+  }
+  if (texts !== undefined && revision !== "") texts.set(path, { revision, text });
+  return text;
+}
+
+function readMemoryFile(root, relativePath, maxChars, cache = undefined) {
+  const path = join(root, relativePath);
+  if (cache === undefined && !existsSync(path)) return "";
+  try {
+    return clip((cache === undefined ? readFileSync(path, "utf8") : readTextCached(path, cache)).trim(), maxChars);
+  } catch {
+    return "";
+  }
+}
 /** Files that are memo-library scaffolding, not memos. */
 const MEMO_SCAFFOLD = new Set(["index.md", "_README.md"]);
 const MEMO_STATES = new Set(["inbox", "polishing", "done"]);
@@ -1049,11 +1089,11 @@ export function parseCapturePolicy(text) {
   return policy;
 }
 
-function capturePolicyText(root) {
+function capturePolicyText(root, cache = undefined) {
   const path = join(root, CAPTURE_POLICY_FILE);
-  if (!existsSync(path)) return "";
+  if (cache === undefined && !existsSync(path)) return "";
   try {
-    return readFileSync(path, "utf8");
+    return cache === undefined ? readFileSync(path, "utf8") : readTextCached(path, cache);
   } catch {
     return "";
   }
@@ -1090,11 +1130,11 @@ export function parseMemoryConfig(text) {
   }
   return Object.keys(config).length === 0 ? null : config;
 }
-export function memoryConfigText(root) {
+export function memoryConfigText(root, cache = undefined) {
   const path = join(root, MEMORY_CONFIG_FILE);
-  if (!existsSync(path)) return "";
+  if (cache === undefined && !existsSync(path)) return "";
   try {
-    return readFileSync(path, "utf8");
+    return cache === undefined ? readFileSync(path, "utf8") : readTextCached(path, cache);
   } catch {
     return "";
   }
@@ -1124,7 +1164,7 @@ function localDateString() {
  * message — a memo being actively discussed surfaces even before it goes
  * stale. Ranking: 0.7 × relevance + 0.3 × recency (days/30, capped at 1).
  */
-export function memoDigest(root, maxChars, query = "", helpers = undefined, includeReminders = true) {
+export function memoDigest(root, maxChars, query = "", helpers = undefined, includeReminders = true, cache = undefined) {
   const memoDir = join(root, MEMORY_DIR, "inbox");
   if (!existsSync(memoDir)) return "";
   let files = [];
@@ -1142,21 +1182,55 @@ export function memoDigest(root, maxChars, query = "", helpers = undefined, incl
   // Relevance scores: one doc per memo (title + body head), IDF over memos.
   const canScore = query !== "" && typeof helpers?.tokenize === "function" && typeof helpers?.weightedOverlap === "function";
   const queryTokens = canScore ? helpers.tokenize(query) : [];
+  const memoCache = cache !== null && typeof cache === "object" ? cache : undefined;
+  const cachedFiles = memoCache === undefined ? undefined : (memoCache.files instanceof Map ? memoCache.files : (memoCache.files = new Map()));
   const memoDocs = [];
+  let allVersioned = true;
   for (const file of files) {
-    let text = "";
-    try {
-      text = readFileSync(join(memoDir, file), "utf8");
-    } catch {
-      // keep empty; the memo still lists, just scores 0
+    const fullPath = join(memoDir, file);
+    const revision = fileRevision(fullPath);
+    if (revision === "") allVersioned = false;
+    let entry = cachedFiles !== undefined && revision !== "" ? cachedFiles.get(file) : undefined;
+    if (entry === undefined || entry.revision !== revision) {
+      let text = "";
+      let readFailed = false;
+      try {
+        text = readFileSync(fullPath, "utf8");
+      } catch {
+        // keep empty; the memo still lists, just scores 0. A failed read is
+        // not cached under this revision so the next assembly can retry it.
+        readFailed = true;
+      }
+      entry = { revision: readFailed ? "" : revision, text, tokenized: null };
     }
-    memoDocs.push({ file, text });
+    // helpers is optional (see the canScore guard above); only tokenize when
+    // relevance scoring can actually run, so a caller without helpers (e.g. the
+    // buildMemorySection fallback) still lists memos instead of crashing.
+    if (canScore && entry.tokenized === null) {
+      entry.tokenized = helpers.tokenize(file + " " + stripFrontmatter(entry.text).slice(0, 1500));
+    }
+    memoDocs.push({ file, text: entry.text, entry });
   }
-  // helpers is optional (see the `canScore` guard above); only tokenize when
-  // relevance scoring can actually run, so a caller without helpers (e.g. the
-  // buildMemorySection fallback) still lists memos instead of crashing.
-  const tokenizedDocs = canScore ? memoDocs.map((doc) => helpers.tokenize((doc.file + " " + stripFrontmatter(doc.text).slice(0, 1500)))) : [];
-  const docFreq = canScore ? helpers.computeDocFreq(tokenizedDocs) : null;
+  if (cachedFiles !== undefined) {
+    // Drop entries for removed memos so a long-lived engine keeps a bounded map.
+    const liveFiles = new Set(memoDocs.map((doc) => doc.file));
+    for (const cachedFile of [...cachedFiles.keys()]) if (!liveFiles.has(cachedFile)) cachedFiles.delete(cachedFile);
+    for (const doc of memoDocs) cachedFiles.set(doc.file, doc.entry);
+  }
+  const tokenizedDocs = canScore ? memoDocs.map((doc) => doc.entry.tokenized) : [];
+  let docFreq = null;
+  if (canScore) {
+    const tokenKey = memoDocs.map((doc) => doc.file + ":" + doc.entry.revision).join("|");
+    if (memoCache !== undefined && allVersioned && memoCache.docFreqKey === tokenKey && memoCache.docFreq !== null) {
+      docFreq = memoCache.docFreq;
+    } else {
+      docFreq = helpers.computeDocFreq(tokenizedDocs);
+      if (memoCache !== undefined && allVersioned) {
+        memoCache.docFreqKey = tokenKey;
+        memoCache.docFreq = docFreq;
+      }
+    }
+  }
 
   for (let i = 0; i < memoDocs.length; i += 1) {
     const file = memoDocs[i].file;
@@ -4520,35 +4594,50 @@ function cardFilesByStem(dir) {
  * FAIL-CLOSED rule of P2 still lives in `evidenceMarkOf`: missing / unreadable / unrecognized
  * `verified` ⇒ ❓, because the least evidenced item must never look cleanest.
  */
-function indexLineCardInfo(stemFiles, line) {
+function readIndexCardMeta(file, cache) {
+  const revision = fileRevision(file);
+  const cards = cache?.cards;
+  if (cards !== undefined && revision !== "") {
+    const hit = cards.get(file);
+    if (hit !== undefined && hit.revision === revision) return hit.info;
+  }
+  let info = { verified: null, hook: { pattern: "", techniques: [] } };
+  try {
+    const front = readFrontmatter(readFileSync(file, "utf8"));
+    const found = /(?:^|\n)\s*verified:\s*["']?(user-confirmed|cross-referenced|single-source)["']?/.exec(front ?? "");
+    // ⚠️ No `$` here without the `m` flag: `$` would then mean "end of the whole frontmatter", so a
+    // `pattern:` line in the middle silently matched nothing (caught by the injection test).
+    const pattern = /(?:^|\n)\s*pattern:\s*["']?([^"'\n]+?)["']?\s*(?:\n|$)/.exec(front ?? "");
+    // `techniques` is parsed inside its own block only, so a `related:`/`source:` bullet list cannot
+    // masquerade as a signature (a false signature would invent contradictions).
+    const block = /(?:^|\n)\s*techniques:\s*\n((?:[ \t]*-[ \t]*.+\n?)+)/.exec(front ?? "");
+    const techniques = block === null
+      ? []
+      : [...block[1].matchAll(/-\s*["']?([^"'\n]+?)["']?\s*$/gm)].map((m) => m[1].trim());
+    info = {
+      verified: found === null ? null : found[1],
+      hook: { pattern: pattern === null ? "" : pattern[1].trim(), techniques }
+    };
+  } catch {
+    // keep the fail-closed shape; an unreadable card never becomes ✅
+  }
+  if (cards !== undefined && revision !== "") cards.set(file, { revision, info });
+  return info;
+}
+
+function indexLineCardInfo(stemFiles, line, cache = undefined) {
   const hit = /\[\[([^\]|]+)(?:\|([^\]]*))?\]\]/.exec(line);
   if (hit === null) return null;
   const stem = hit[1].trim();
   const title = (hit[2] ?? stem).trim();
   const file = stemFiles.get(stem) ?? stemFiles.get(stem.split("/").pop());
-  let verified = null;
-  let hook = { pattern: "", techniques: [] };
-  if (file !== undefined) {
-    try {
-      const front = readFrontmatter(readFileSync(file, "utf8"));
-      const found = /(?:^|\n)\s*verified:\s*["']?(user-confirmed|cross-referenced|single-source)["']?/.exec(front ?? "");
-      verified = found === null ? null : found[1];
-      // ⚠️ No `$` here without the `m` flag: `$` would then mean "end of the whole frontmatter", so a
-      // `pattern:` line in the middle silently matched nothing (caught by the injection test).
-      const pattern = /(?:^|\n)\s*pattern:\s*["']?([^"'\n]+?)["']?\s*(?:\n|$)/.exec(front ?? "");
-      // `techniques` is parsed inside its own block only, so a `related:`/`source:` bullet list cannot
-      // masquerade as a signature (a false signature would invent contradictions).
-      const block = /(?:^|\n)\s*techniques:\s*\n((?:[ \t]*-[ \t]*.+\n?)+)/.exec(front ?? "");
-      const techniques = block === null
-        ? []
-        : [...block[1].matchAll(/-\s*["']?([^"'\n]+?)["']?\s*$/gm)].map((m) => m[1].trim());
-      hook = { pattern: pattern === null ? "" : pattern[1].trim(), techniques };
-    } catch {
-      verified = null;
-      hook = { pattern: "", techniques: [] };
-    }
-  }
-  return { stem, title, verified, hook };
+  const meta = file === undefined ? null : readIndexCardMeta(file, cache);
+  return {
+    stem,
+    title,
+    verified: meta?.verified ?? null,
+    hook: meta?.hook ?? { pattern: "", techniques: [] }
+  };
 }
 
 /** The panel's evidence vocabulary, fail-closed (see `indexLineCardInfo`). */
@@ -4570,12 +4659,12 @@ function unconfirmedSectionNote(text) {
   return confirmed ? "" : "；其中含 AI 归纳，未经你逐条确认，按\"笔记里的说法\"引用";
 }
 
-function appendOnlyIndexDigest(root, relativePath, maxChars, withEvidenceMarks = false) {
+function appendOnlyIndexDigest(root, relativePath, maxChars, withEvidenceMarks = false, cache = undefined) {
   const path = join(root, ...relativePath);
   const stemFiles = withEvidenceMarks ? cardFilesByStem(dirname(path)) : null;
-  if (!existsSync(path)) return "";
+  if (cache === undefined && !existsSync(path)) return "";
   try {
-    const text = readFileSync(path, "utf8").trim();
+    const text = (cache === undefined ? readFileSync(path, "utf8") : readTextCached(path, cache)).trim();
     if (text === "") return "";
     const items = text.split("\n").filter((line) => line.trim().startsWith("-"));
     if (items.length === 0) return clip(text, maxChars);
@@ -4584,7 +4673,7 @@ function appendOnlyIndexDigest(root, relativePath, maxChars, withEvidenceMarks =
     let used = 0;
     for (let i = items.length - 1; i >= 0; i -= 1) {
       const base = clip(items[i].trim(), maxChars);
-      const info = stemFiles === null ? null : indexLineCardInfo(stemFiles, base);
+      const info = stemFiles === null ? null : indexLineCardInfo(stemFiles, base, cache);
       // The marker is PART of the line's budget: it is injected text, not metadata.
       const clean = base + evidenceMarkOf(info);
       if (used + clean.length > maxChars) break;
@@ -4593,7 +4682,7 @@ function appendOnlyIndexDigest(root, relativePath, maxChars, withEvidenceMarks =
     }
     if (kept.length === 0) {
       const last = clip(items[items.length - 1].trim(), maxChars);
-      return last + evidenceMarkOf(stemFiles === null ? null : indexLineCardInfo(stemFiles, last));
+      return last + evidenceMarkOf(stemFiles === null ? null : indexLineCardInfo(stemFiles, last, cache));
     }
     kept.reverse();
     // P5-A: mark contradictions BETWEEN the kept lines, so the model is told "these two disagree"
@@ -4624,18 +4713,18 @@ function appendOnlyIndexDigest(root, relativePath, maxChars, withEvidenceMarks =
 }
 
 /** Episode timeline: keep the newest lines (list items only) within budget. */
-function episodeIndexDigest(root, maxChars) {
-  return appendOnlyIndexDigest(root, [MEMORY_DIR, "memory", "episodes", "index.md"], maxChars);
+function episodeIndexDigest(root, maxChars, cache = undefined) {
+  return appendOnlyIndexDigest(root, [MEMORY_DIR, "memory", "episodes", "index.md"], maxChars, false, cache);
 }
 
 /** Typed atomic-record digest: keep the newest index lines within budget, each with its evidence mark. */
-function recordIndexDigest(root, maxChars) {
-  return appendOnlyIndexDigest(root, [MEMORY_DIR, "memory", "records", "index.md"], maxChars, true);
+function recordIndexDigest(root, maxChars, cache = undefined) {
+  return appendOnlyIndexDigest(root, [MEMORY_DIR, "memory", "records", "index.md"], maxChars, true, cache);
 }
 
 /** Problem-template index digest (personal template-theorems graph), each line with its evidence mark. */
-function templateIndexDigest(root, maxChars) {
-  return appendOnlyIndexDigest(root, [MEMORY_DIR, "memory", "templates", "index.md"], maxChars, true);
+function templateIndexDigest(root, maxChars, cache = undefined) {
+  return appendOnlyIndexDigest(root, [MEMORY_DIR, "memory", "templates", "index.md"], maxChars, true, cache);
 }
 
 // ── the section composer ────────────────────────────────────────────────────
@@ -4650,12 +4739,12 @@ function templateIndexDigest(root, maxChars) {
  * `context.agent` supplies the current session id so the live conversation is
  * never duplicated into the "past dialogue" index.
  */
-export function buildMemorySection({ vaultRoot, sessionsRoot, maxHistoryEntries, maxHistoryChars, cacheTtlMs, budgets = BUDGET_TIERS.standard }, currentSessionId, dialogueIndex, auditReport, memoText) {
-  const profile = readMemoryFile(vaultRoot, join(MEMORY_DIR, "memory", "profile.md"), budgets.profile);
-  const topics = readMemoryFile(vaultRoot, join(MEMORY_DIR, "memory", "topics", "index.md"), budgets.topics);
-  const records = recordIndexDigest(vaultRoot, budgets.records);
-  const templates = templateIndexDigest(vaultRoot, budgets.templates);
-  const episodes = episodeIndexDigest(vaultRoot, budgets.episodes);
+export function buildMemorySection({ vaultRoot, sessionsRoot, maxHistoryEntries, maxHistoryChars, cacheTtlMs, budgets = BUDGET_TIERS.standard }, currentSessionId, dialogueIndex, auditReport, memoText, cache = undefined) {
+  const profile = readMemoryFile(vaultRoot, join(MEMORY_DIR, "memory", "profile.md"), budgets.profile, cache);
+  const topics = readMemoryFile(vaultRoot, join(MEMORY_DIR, "memory", "topics", "index.md"), budgets.topics, cache);
+  const records = recordIndexDigest(vaultRoot, budgets.records, cache);
+  const templates = templateIndexDigest(vaultRoot, budgets.templates, cache);
+  const episodes = episodeIndexDigest(vaultRoot, budgets.episodes, cache);
   const memos = memoText ?? memoDigest(vaultRoot, budgets.inbox);
 
   const lines = [
@@ -4731,7 +4820,7 @@ export function buildMemorySection({ vaultRoot, sessionsRoot, maxHistoryEntries,
   // Capture policy (control surface 1c): the user-maintained policy file gates
   // how the agent may write NEW memory. Deterministic surfacing + model
   // execution, consistent with the rest of the protocol.
-  const captureText = capturePolicyText(vaultRoot);
+  const captureText = capturePolicyText(vaultRoot, cache);
   const capturePolicy = parseCapturePolicy(captureText);
   lines.push(
     "",
@@ -4774,7 +4863,7 @@ export function buildMemorySection({ vaultRoot, sessionsRoot, maxHistoryEntries,
   // Notation system: always relevant (like the profile), injected bounded.
   // The full ledger lives at .deepseek/memory/notation.md; maintenance rules
   // are in AGENTS.md (收集→统一→维护).
-  const notation = readMemoryFile(vaultRoot, join(MEMORY_DIR, "memory", "notation.md"), budgets.notation);
+  const notation = readMemoryFile(vaultRoot, join(MEMORY_DIR, "memory", "notation.md"), budgets.notation, cache);
   if (notation !== "") {
     lines.push("", `### 记号体系（.deepseek/memory/notation.md；**是笔记里采纳的记号，不是外部事实**；收集→统一→维护，回复时遵循已采纳记号，发现不一致按 AGENTS.md 提议统一${unconfirmedSectionNote(notation)}）`, "", notation);
   }
@@ -4855,7 +4944,7 @@ export function buildMemorySection({ vaultRoot, sessionsRoot, maxHistoryEntries,
   // Working memory (strategy layer §5): a transient scratch draft, injected
   // only when non-empty; the whole file is bounded ≤500 chars (its frontmatter
   // is a single "updated" line). It is a draft, not long-term memory.
-  const working = readMemoryFile(vaultRoot, join(MEMORY_DIR, "working.md"), 500);
+  const working = readMemoryFile(vaultRoot, join(MEMORY_DIR, "working.md"), 500, cache);
   if (working !== "") {
     lines.push("", "### 工作记忆（.deepseek/working.md，草稿，非长期记忆）", "", working,
       "", "这是上一轮未闭合线程的进度草稿，可被本轮推翻；有产出时在本轮末覆写它、闭环则清空（经验缓冲在轮末流入 strategy 层/records，不留在草稿里）。");
@@ -4967,9 +5056,18 @@ class MemoryEngine {
   #config;
   #helpers;
   #cachedIndex;
+  #cachedIndexRoot = "";
   #fingerprint = "";
   #builtAt = 0;
+  #logIndexTimer = undefined;
+  #lastLogScanAt = 0;
   #auditCache = new Map();
+  // Per-engine revision caches for the per-turn section path. Text/card caches
+  // validate each source with a cheap stat token; the memo cache stores parsed
+  // tokenization and its doc-frequency table. They never outlive this plugin
+  // instance and are refreshed on an external file edit.
+  #readCache = { texts: new Map(), cards: new Map() };
+  #memoCache = { files: new Map(), docFreqKey: "", docFreq: null };
   #lastCaptureAt = 0;
   // Per-workspace override for dialogue capture, set by sectionForAgent from
   // `.deepseek/config.md` sessionCapture (undefined = preset config applies).
@@ -5011,8 +5109,42 @@ class MemoryEngine {
     return join(vaultRoot, CACHE_FILE);
   }
 
-  /** Return the current dialogue index, rebuilding it only when sources changed. */
+  /** Return the cached dialogue index; refresh it on a timer after the first load. */
   getDialogueIndex(vaultRoot, force = false) {
+    // A workspace switch is never allowed to reuse another vault's snapshot: the
+    // throttle below only applies once the cached index belongs to this vault.
+    if (force || this.#cachedIndex === undefined || vaultRoot !== this.#cachedIndexRoot) {
+      if (this.#logIndexTimer !== undefined) {
+        clearTimeout(this.#logIndexTimer);
+        this.#logIndexTimer = undefined;
+      }
+      try {
+        return this.#refreshDialogueIndex(vaultRoot, force);
+      } finally {
+        this.#lastLogScanAt = Date.now();
+      }
+    }
+    if (this.#logIndexTimer === undefined && Date.now() - this.#lastLogScanAt >= DIALOGUE_SCAN_INTERVAL_MS) {
+      // Schedule, do not await: prompt assembly uses the last committed snapshot.
+      // This timer owns the synchronous directory scan between asynchronous
+      // model steps instead of charging it to every system-prompt assembly.
+      this.#logIndexTimer = setTimeout(() => {
+        this.#logIndexTimer = undefined;
+        try {
+          if (vaultRoot === this.#cachedIndexRoot) this.#refreshDialogueIndex(vaultRoot);
+        } catch {
+          // Keep the last good index; the next interval retries the scan.
+        } finally {
+          this.#lastLogScanAt = Date.now();
+        }
+      }, 0);
+      this.#logIndexTimer.unref?.();
+    }
+    return this.#cachedIndex;
+  }
+
+  /** The actual recursive scan/rebuild. Kept separate so a timer owns this work. */
+  #refreshDialogueIndex(vaultRoot, force = false) {
     const config = this.#config;
     // Fingerprint the SAME vault-filtered selection the index is built from,
     // otherwise a change in another workspace (or in this vault's older logs)
@@ -5021,15 +5153,20 @@ class MemoryEngine {
     const current = fingerprint(logs);
     const stale = force ||
       this.#cachedIndex === undefined ||
+      vaultRoot !== this.#cachedIndexRoot ||
       current !== this.#fingerprint ||
       (config.cacheTtlMs > 0 && Date.now() - this.#builtAt > config.cacheTtlMs);
-    if (!stale) return this.#cachedIndex;
+    if (!stale) {
+      this.#cachedIndexRoot = vaultRoot;
+      return this.#cachedIndex;
+    }
 
     // Reuse the on-disk cache when its source fingerprint still matches.
-    if (this.#cachedIndex === undefined) {
+    if (this.#cachedIndex === undefined || vaultRoot !== this.#cachedIndexRoot) {
       const disk = readCachedIndex(this.cachePathFor(vaultRoot));
       if (disk !== undefined && fingerprint(disk.sources ?? []) === current) {
         this.#cachedIndex = disk;
+        this.#cachedIndexRoot = vaultRoot;
         this.#fingerprint = current;
         this.#builtAt = disk.generatedAt ?? Date.now();
         return this.#cachedIndex;
@@ -5044,10 +5181,19 @@ class MemoryEngine {
       vaultRoot
     );
     this.#cachedIndex = index;
+    this.#cachedIndexRoot = vaultRoot;
     this.#fingerprint = current;
     this.#builtAt = Date.now();
     writeCachedIndex(this.cachePathFor(vaultRoot), index);
     return index;
+  }
+
+  /** Stop the background scan timer when the plugin context unloads. */
+  dispose() {
+    if (this.#logIndexTimer !== undefined) {
+      clearTimeout(this.#logIndexTimer);
+      this.#logIndexTimer = undefined;
+    }
   }
 
   /**
@@ -5103,7 +5249,7 @@ class MemoryEngine {
       }
       // Per-workspace standalone settings (.deepseek/config.md) override the
       // preset config, so each vault/folder can carry its own switches.
-      const ws = parseMemoryConfig(memoryConfigText(vaultRoot)) ?? {};
+      const ws = parseMemoryConfig(memoryConfigText(vaultRoot, this.#readCache)) ?? {};
       if (ws.enabled === false) {
         return "## 长期记忆（本工作区已停用）\n\n" +
           "当前工作区的 .deepseek/config.md 里 enabled: false；如需开启，把该项改为 true（或删除该文件）。";
@@ -5116,8 +5262,9 @@ class MemoryEngine {
       const dialogueIndex = (ws.dialogueIndex ?? config.dialogueIndexEnabled) ? this.getDialogueIndex(vaultRoot) : { sources: [], entries: [] };
       const auditReport = this.auditReportFor(vaultRoot, ws.audit ?? config.auditEnabled, ws.autoArchive ?? config.autoArchive);
       const query = latestUserText(agent);
-      const memoText = memoDigest(vaultRoot, budgetsFor(config, ws).inbox, query, this.#helpers, ws.reminders ?? config.remindersEnabled);
-      return buildMemorySection({ ...config, vaultRoot, budgets: budgetsFor(config, ws) }, currentSessionId, dialogueIndex, auditReport, memoText);
+      const budgets = budgetsFor(config, ws);
+      const memoText = memoDigest(vaultRoot, budgets.inbox, query, this.#helpers, ws.reminders ?? config.remindersEnabled, this.#memoCache);
+      return buildMemorySection({ ...config, vaultRoot, budgets }, currentSessionId, dialogueIndex, auditReport, memoText, this.#readCache);
     } catch (error) {
       return `## 长期记忆（math-memory 暂不可用）\n\n${String(error)}`;
     }
@@ -5145,6 +5292,7 @@ export async function apply(ctx, config) {
     computeCorpusStats: notes.computeCorpusStats,
     resolveWorkspaceRoot: notes.resolveWorkspaceRoot
   });
+  ctx.effect?.(() => () => engine.dispose(), "math-memory: dialogue refresh timer");
   // 当前 DSH 把系统提示章节建模为有序 provider。注册 section 会让宿主自己处理
   // 章节排序、准入、滚动替换和退役；不要再改写 system-prompt/assemble waterfall
   // 的结果（那样绕开了宿主维护的 system/message 增量状态）。10300 排在 DSH

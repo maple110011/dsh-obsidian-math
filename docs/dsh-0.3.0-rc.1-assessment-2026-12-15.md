@@ -154,7 +154,7 @@
 
 ### 4.4 本轮已实施的低风险性能改进
 
-本轮在修正 `FsInfo` 契约的同时，删除了 `note_recall` 每个文件一次的多余 `ctx.fs.stat`：目录枚举已经返回 `version` 与 `size`，现在直接把这两个字段传给缓存。这个改动既恢复了同大小改写的正确失效，也减少了文件系统调用；新增测试在 688 篇文档夹具上断言插件级 stat 调用数为 0。它不改变排序权重或输出字段。
+本轮在修正 `FsInfo` 契约的同时，删除了 `note_recall` 每个文件一次的多余 `ctx.fs.stat`：目录枚举已经返回 `version` 与 `size`，现在直接把这两个字段传给缓存。这个改动既恢复了同大小改写的正确失效，也减少了文件系统调用；性能探针在 688 篇文档夹具上测得插件级 stat 调用数为 0（2026-12-15 晚复核：该数字来自探针，不是回归套件断言）。它不改变排序权重或输出字段。
 
 ## 5. 仍开放的风险与决定
 
@@ -168,3 +168,14 @@
 - 适配验证的入口：`node scripts/test-memory.mjs`、`node scripts/test-panel-routes.mjs`、`node scripts/test-agent-preset.mjs`、`node scripts/test-real-profile-accept.mjs`、`node scripts/check-patch-yaml.mjs`、`node scripts/run-gates.mjs`。
 - 本机安装的当前 DSH 是 `0.3.0-rc.1`；升级指南索引在安装目录的 `docs/upgrade-guide/README.md`，安装文档路径为 `docs/upgrade-guide/v…/guide.zh.md`。
 - 合成性能探针的代码在本次会话时位于仓库外 `._dsh030-assessment/perf-probe.mjs`，不在版本控制中；它只使用临时目录，已清理临时 vault 和 sessions 目录。若要把 §4 的数字变成长期门禁，应按 §4.3 第 4 条把夹具移入 `scripts/qa` 并重新设计计数断言。
+
+## 7. 2026-12-15 晚追加：性能建议已落地，当前测试为 487 项
+
+本节记录上一轮报告的后续落实；前六节保留当时的读数与判断，不把旧计划改写成已发生的事实。
+
+- **性能已改动**：`MemoryEngine` 增加按文件 revision 校验的文本/卡片/备忘录缓存；`getDialogueIndex` 首次或切换 vault 时同步扫描，之后最多每 15 秒用 timer 后台复核，提示词组装只读快照；`note_recall` 按宿主 `version+size` 缓存解析结果、passage、tokens、tokenSet、tokenFreq，BM25 共享查询词频。实现细节与理由见 [docs/changelog.md](changelog.md) 的 2026-12-15 第二条同日期记录与 [docs/memory/design.md](memory/design.md) §7。
+- **同夹具复测**：预热后 `memorySection.text` 12 次中位 **12.4 ms**（原 116.2 ms），每次读文件 **0** 次（原 94）、`statSync` 95 次（原 120）、`readdirSync` 3 次（原 125）、`existsSync` 1 次（原 10），注入文本仍 9,603 字符并与预热一致。独立的 688 文档排序微基准从 23.98 ms 降到 11.11 ms，前三名/分数一致。`note_recall` 端到端热调用 184.0 ms，原 178.6 ms，**没有观测到可靠改善**；模拟 `listDir` 的逐项 stat 主导端到端成本，不能把微基准收益当端到端结果。
+- **回归**：`test-memory` **487/487**（新增 6 条缓存复用/同大小失效/排序等价断言），仿真 vault QA 探针 8/8 PASS；`main.js` 重建为 889,875 字节。全量 `npm test` **52/55 通过、1 SKIP、2 FAIL**，失败原因与第 3.3 节相同，仍是本机环境边界。
+- **文献评估**：新增 [memory/agent-memory-update-2026-12-15.md](memory/agent-memory-update-2026-12-15.md)，并更新 [memory/references.md](memory/references.md)、backlog 与索引；证据只到摘要级，五条提升方向仍是候选，未实施。
+- **部署刷新未完成**：尝试 `node dsh/install.mjs install --direct --force --profile notes-assistant` 时沙箱拒绝写工作区外文件（`EPERM`），申请更宽权限后超时未获批；`notes-assistant` 仍是 0.8.2 旧包，preset 界面的 `ctx.root` 报错在用户运行该命令前仍会出现。源码没有这个问题。
+- **仍然开放**：`engines.dsh` 的宽支持范围、`engines.node` 的抬升、`latestUserText` 依赖的 `agent.session.log` 实现字段、真实 Obsidian 窗口人工验收与真实 token E2E，均见第 5 节及当前 backlog。

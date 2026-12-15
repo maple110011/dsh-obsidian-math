@@ -85,6 +85,7 @@
 | [dsh-0.2.1-assessment-2026-10-17.md](dsh-0.2.1-assessment-2026-10-17.md) | dsh 0.2.1 适配评估（含 P1 结论回退） |
 | [dsh-0.2.2-assessment-2026-11-04.md](dsh-0.2.2-assessment-2026-11-04.md) | dsh 0.2.2-rc.1 适配评估：0 条破坏性变更，三条安装通道实测通过 |
 | [dsh-0.3.0-rc.1-assessment-2026-12-15.md](dsh-0.3.0-rc.1-assessment-2026-12-15.md) | dsh 0.3.0-rc.1 适配与性能评估：修 ctx.root、Web 路由准入、fs version 缓存等；含合成基准与改进建议 |
+| [memory/agent-memory-update-2026-12-15.md](memory/agent-memory-update-2026-12-15.md) | 2026-12-15 agent 记忆系统最新文献梳理、证据强度说明与插件提升方向评估（摘要级时效） |
 | [dsh-native-refactor.md](dsh-native-refactor.md) | 0.7.1 的 dsh-native 分发重构（已完成） |
 | [dsh-panel-research.md](dsh-panel-research.md) | dsh web 面板机制调研（2026-08 快照） |
 | [design-intake-2026-09-10.md](design-intake-2026-09-10.md) | 2026-09-10 的用户问题评估；§2/§3 的否决项勿重议 |

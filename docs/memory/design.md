@@ -205,6 +205,9 @@
   - V3 没有逐块流事件（`assistant/chunk` 等改为 `assistant/message.data.stream[]`），读取方依赖的 `user/message` / `assistant/message` / `session/title` 事件名与内容块结构均未变，因此蒸馏逻辑与两个版本共用。
 - 每条用户消息配该轮**最后一条** assistant 回复（下一用户消息前最后一条 assistant）组成问答对，时间正序、取最近 maxHistoryEntries 条、字符预算 maxHistoryChars；
 - 缓存：进程内 + `cache/dialogue-index.json`（fingerprint = path|mtime|size 列表），组装时排除当前会话 id。
+- 热路径（2026-12-15）：`MemoryEngine` 首次或切换 vault 时同步扫描日志并建索引；同一 vault 之后最多每 15 秒用 timer 在后台复核来源指纹，`systemPrompt.section` 只读最近已提交快照。该 timer 随插件上下文卸载而清理。
+- 同进程缓存：文本（配置文件、profile、topics、notice、索引文件）与卡片元数据用 `mtimeNs:ctimeNs:size` 的 revision 逐一校验，未变则跳过读取/分词；备忘录按文件 revision 缓存正文、分词、docFreq，`note_recall` 按 `version+size` 缓存解析结果、passage、tokens/tokenSet/tokenFreq，只按当前查询重新打分。每层都仍检查源文件变化，不能把缓存当作内容来源。
+- 限制：缓存只在单个插件实例内有效，重启会回退到磁盘索引重建；会话索引的 15 秒后台复核是节流近似，不是事件订阅/投影接口。
 
 ## 8. 生命周期维护（宿主插件）
 

@@ -4187,6 +4187,78 @@ check('archive: a real memory card is still archived',
   rmSync(conflictRoot, { recursive: true, force: true });
 }
 
+
+// ── 17. memory path caches: same text, same scores, still invalidated by edits ──
+{
+  const memoCacheRoot = mkdtempSync(join(tmpdir(), 'dsh-memo-cache-'));
+  const memoCacheInbox = join(memoCacheRoot, '.deepseek', 'inbox');
+  mkdirSync(memoCacheInbox, { recursive: true });
+  const memoPath = join(memoCacheInbox, 'same-size.md');
+  const memoBody = (word) => ['---', 'status: inbox', 'updated: 2020-01-01', 'title: 缓存测试', '---', '', '## 想法', word + ' token 讨论'].join('\n');
+  writeFileSync(memoPath, memoBody('ALPHA'));
+  const memoCache = { files: new Map(), docFreqKey: '', docFreq: null };
+  memoDigest(memoCacheRoot, 2200, 'ALPHA token', recallHelpers, true, memoCache);
+  const firstMemoEntry = memoCache.files.get('same-size.md');
+  memoDigest(memoCacheRoot, 2200, 'ALPHA token', recallHelpers, true, memoCache);
+  check('memo cache: a warm call reuses the parsed/tokenized entry',
+    memoCache.files.get('same-size.md') === firstMemoEntry && firstMemoEntry.tokenized !== undefined);
+  writeFileSync(memoPath, memoBody('BRAVO'));
+  memoDigest(memoCacheRoot, 2200, 'BRAVO token', recallHelpers, true, memoCache);
+  const secondMemoEntry = memoCache.files.get('same-size.md');
+  check('memo cache: a same-size edit invalidates the tokenized entry',
+    secondMemoEntry !== firstMemoEntry && secondMemoEntry.text.includes('BRAVO')
+    && secondMemoEntry.tokenized !== firstMemoEntry.tokenized);
+  rmSync(memoCacheRoot, { recursive: true, force: true });
+}
+
+{
+  const docA = buildRecallDoc('cache-a.md', '# 谱半径估计\n\n用 Gelfand 公式估计矩阵谱半径。\n');
+  const docB = buildRecallDoc('cache-b.md', '# 极限交换\n\n一致收敛保证极限与积分交换。\n');
+  const docs = [docA, docB].filter((doc) => doc !== null);
+  const derived = new WeakMap();
+  for (const doc of docs) {
+    const passage = composePassage(doc.kind, doc);
+    const tokens = tokenize(passage);
+    const tokenFreq = new Map();
+    for (const token of tokens) tokenFreq.set(token, (tokenFreq.get(token) ?? 0) + 1);
+    derived.set(doc, { passage, tokens, tokenSet: new Set(tokens), tokenFreq });
+  }
+  const plain = rankRecallDocuments(docs, 'Gelfand 谱半径', { limit: 5 });
+  const cached = rankRecallDocuments(docs, 'Gelfand 谱半径', { limit: 5, derived });
+  check('recall token cache: derived passages/tokens keep the exact ranking and scores',
+    JSON.stringify(plain.matches) === JSON.stringify(cached.matches)
+    && cached.docTokens[0] === derived.get(docs[0]).tokens);
+  const stats = computeCorpusStats(cached.docTokens);
+  const queryTokens = tokenize('Gelfand 谱半径');
+  const queryFreq = new Map();
+  for (const token of queryTokens) queryFreq.set(token, (queryFreq.get(token) ?? 0) + 1);
+  const rebuilt = bm25Score(queryTokens, cached.docTokens[0], stats);
+  const reused = bm25Score(queryTokens, cached.docTokens[0], stats, 1.2, 0.75, {
+    queryFreq, docFreq: derived.get(docs[0]).tokenFreq, docLen: derived.get(docs[0]).tokens.length
+  });
+  check('recall token cache: precomputed term frequencies keep the exact BM25 score', rebuilt === reused && rebuilt > 0);
+}
+
+
+// Static sections reuse unchanged file text; a same-size profile edit must invalidate it.
+{
+  const sectionCacheRoot = mkdtempSync(join(tmpdir(), 'dsh-section-cache-'));
+  mkdirSync(join(sectionCacheRoot, '.deepseek', 'memory'), { recursive: true });
+  const profileCachePath = join(sectionCacheRoot, '.deepseek', 'memory', 'profile.md');
+  writeFileSync(profileCachePath, '# 画像\n\n第一次缓存文本\n', 'utf8');
+  const sectionOpts = { vaultRoot: sectionCacheRoot, sessionsRoot: join(sectionCacheRoot, 'no-sessions'), maxHistoryEntries: 1, maxHistoryChars: 1, cacheTtlMs: 0 };
+  const sectionCache = { texts: new Map(), cards: new Map() };
+  const sectionOne = buildMemorySection(sectionOpts, 'sid', { sources: [], entries: [] }, undefined, '', sectionCache);
+  const sectionTwo = buildMemorySection(sectionOpts, 'sid', { sources: [], entries: [] }, undefined, '', sectionCache);
+  check('section cache: repeated build is byte-identical and reuses cached text',
+    sectionOne === sectionTwo && sectionOne.includes('第一次缓存文本') && sectionCache.texts.size > 0);
+  writeFileSync(profileCachePath, '# 画像\n\n第二次缓存文本\n', 'utf8');
+  const sectionThree = buildMemorySection(sectionOpts, 'sid', { sources: [], entries: [] }, undefined, '', sectionCache);
+  check('section cache: a same-size edit invalidates cached profile text',
+    sectionThree.includes('第二次缓存文本') && !sectionThree.includes('第一次缓存文本'));
+  rmSync(sectionCacheRoot, { recursive: true, force: true });
+}
+
 rmSync(root, { recursive: true, force: true });
 // The counter must be DERIVED here, not tracked incrementally: a local `failed`
 // variable inside one of the fixture blocks silently shadowed it, so this line threw
