@@ -17,6 +17,8 @@
 | [`obelisk-comparison.md`](obelisk-comparison.md) | **Obelisk 对照与自动保存对话方案**：对照成熟 agent 记忆系统的差距分析 + 「保存对话」具体方案（整场对话/尾截断/seq 增量） | 引擎已实现（0.7.3）；UI 留下一小步 |
 | [`references.md`](references.md) | **参考文献笔记**：每篇论文/系统的核心结论、可借鉴机制、与我们的映射关系 | 读完新论文/系统后追加 |
 | [`agent-memory-update-2026-12-15.md`](agent-memory-update-2026-12-15.md) | **2026-12-15 文献评估**：最新综述/评测/系统与失效、利用度、来源安全的证据地图，以及本轮不做的方向和理由 | 文献检索快照；结论变更用追加更正 |
+| [`agent-memory-deep-read-2026-12-16.md`](agent-memory-deep-read-2026-12-16.md) | **2026-10 后文献深读**：16 篇全文，按效率、时效/准入、预算/评测分组；证据边界与审读 | 2026-12-16 快照 |
+| [`agent-memory-improvement-plan-2026-12-16.md`](agent-memory-improvement-plan-2026-12-16.md) | **改进方案（proposal）**：当前/历史读取视图、成对反事实 QA、activeRules、回执、依赖分级与实施门槛 | 待用户拍板，未实施 |
 | [`changelog.md`](../changelog.md) | **仓库级变更账本**（2026-09-11 从本目录提升为 `docs/changelog.md`）：每次改动"为什么改、改了什么"的细账，比仓库根 `CHANGELOG.md`（发布摘要）更细 | 每次有行为/契约改动后追加 |
 | [`control-panel.md`](control-panel.md) | **控制面交互规格**：验证徽标、反馈闭环、记忆面板、捕获策略分级、注入方案评估 | 控制面变更时同步 |
 | [`../archive/sidebar-performance-2026-09.md`](../archive/sidebar-performance-2026-09.md) | **侧栏卡顿排查（历史存档 2026-09）**：11 条候选原因的逐条证据与处置（**主因 = 皮肤客户端脚本 `hooks.mjs` 持续改 DOM**；跨帧 `backdrop-filter` 实测已否掉）+ §0.2/§0.3 实测读数。**相关机制已于 2026-10-18 删除**（皮肤只在主 dsh web，侧栏不追皮肤），只作历史证据 | 不再更新 |

@@ -217,3 +217,9 @@
 - 主要启发：①“被取代”不等于“该删”，下一步先补显式历史视图与查询时时效/冲突门控，而不是自动删除；②要测记忆利用率与更新后旧值干扰，不只测检索命中；③来源/verified 是信任边界，不是真实性证明；④不引入逐轮 LLM 抽取、embedding、图数据库或 RL 记忆管理。
 
 扩大范围与逐条核对记录：本轮两个临时笔记文件分别位于工作区 `._work/lit-general-notes.md` 与 `._work/lit-plugin-notes.md`（不随仓库发布）；入库的可复核书目和判断以 [agent-memory-update-2026-12-15.md](agent-memory-update-2026-12-15.md) 为准。
+
+---
+
+## 2026-10 之后深读索引（2026-12-16）
+
+只覆盖 2026-10-01 至 12-16 的全文深读，共 16 篇；每篇的机制、数值、限制与映射见 [agent-memory-deep-read-2026-12-16.md](agent-memory-deep-read-2026-12-16.md)。时间线：效率/基线 `2612.04831` LongMemOS、`2611.25123` GrepMem、`2611.40323` SQE、`2610.30755` Raw-RAG、`2611.22179` Bridge；时效/依赖/准入 `2611.35443`、`2611.02912`、`2611.19752` StaleBench、`2611.15729` DISCERN、`2610.36308`；预算/评测 `2611.40954` Vernier、`2611.26427` MemFolder、`2612.01503` DC-Bench、`2611.35997` Memory Matters、`2611.26361` How Much Should an Agent Remember、`2612.21999` DGMA。均来自 arXiv HTML 全文（2026-12-16 抓取），未复现实验。

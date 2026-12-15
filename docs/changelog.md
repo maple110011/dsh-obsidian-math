@@ -23,6 +23,13 @@
 - 0.8.4 最终全量 `npm test`：**55/55 gates passed（128.3 秒）**，含 `test-memory` 487/487、真实 dsh 的 preset 26/26、自建 profile 10/10、面板路由 70/70、代理 24/24、认证 8/8。此前的失败均定位并处理：旧部署导致 24/26；时间戳竞态导致 1 条断言的偶发失败。
 - `main.js` 已重建（889,875 字节）；`check-version-consistency --tag 0.8.4`、`check-doc-consistency`、`check-doc-layout` 等在发布前复跑通过。
 
+**发布确认（2026-12-16）**：`main` 与 tag `0.8.4` 已推送到 `origin`；GitHub Release（https://github.com/maple110011/dsh-obsidian-math/releases/tag/0.8.4 ）、CI 和 npm Publish 三个工作流均 completed/success，npm registry 可查到 `dsh-math-memory@0.8.4`。
+
+### 2026-10 后文献深读与改进方案（文档，proposal）
+
+按用户要求把范围收窄到 **2026-10-01 以后**：arXiv API 5 个查询得到 245 条去重记录，筛出并下载全文 16 篇，三组深读（效率/基础检索、时效/依赖/准入、预算/评测）。新增 [agent-memory-deep-read-2026-12-16.md](memory/agent-memory-deep-read-2026-12-16.md) 与 [agent-memory-improvement-plan-2026-12-16.md](memory/agent-memory-improvement-plan-2026-12-16.md)，并更新 references、docs README、memory README 与 backlog。核心结论：P0 当前/历史读取视图 + 成对反事实 QA；P0 activeRules 置顶先 A/B、来源回执；P1 依赖分级/最小支持、applied 应用度量、字段守恒与剂量曲线。**未实施**这些提案，代码与 0.8.4 不变；不采纳默认 LLM 查询扩展、写时 LLM 抽取、embedding、RL、图DB与自动删除。
+
+
 ## 2026-12-15 · 热路径性能优化与最新 agent memory 文献评估（**已实现**）
 
 **触发**：用户报告 preset 界面仍显示 `cannot get property "root" without inject`，并要求落实上一节性能建议、检索 agent 记忆系统最新文献。性能目标仍是守住“同一合成夹具输出逐字节一致、排序不回归、零模型 token”。

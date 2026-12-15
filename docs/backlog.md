@@ -28,6 +28,7 @@
 | 自指式断言收口 | 把「import 常量再断言」与残留魔法数（`cards === 5` 等）改为独立推导或从清单注入 | 低 |
 | `engine-probe` ground truth 夹具化 | 真实 vault 的用例抽象成合成 vault 等价语料；保留本机真实探针作验收。当前真实库 11/12 的红项是 vault 内容漂移 | 中 |
 | hook 卡审计重复读 | `writeGain` 复用审计已读的文本，去掉每卡多一次 `readFileSync`（每日一次、卡片百级，非热路径） | 低 |
+| 2026-10 后文献的落地评审（待拍板） | [改进方案](memory/agent-memory-improvement-plan-2026-12-16.md) 的 P0：当前/历史视图 + 成对反事实 QA 基准；P0：activeRules 置顶 A/B + 来源回执；P1：依赖分级/最小支持、applied 度量与字段守恒。**尚未实施**，先由用户挑阶段；与下方“时间有效性”等行为同一方向，不重复开工。 | 待拍板 |
 | 时间有效性 + 查询时准入（P1） | 给有时效的记录/模板增加可选 `valid_from`、`valid_to`、`learned_at`，把当前视图与显式历史视图分开；保留 superseded，用 `depends_on` 输出下游复核。依据与验收见 [agent-memory-update-2026-12-15.md](memory/agent-memory-update-2026-12-15.md) §5；先写本地测试再动排序。 | 中 |
 | 记忆利用率闭环指标（P1） | 在 `hook.gain`、`verified`、`uses` 上补“命中→引用/采纳→用户裁决或任务通过”的本地统计与 10–20 条数学任务；零 token、不用 LLM judge，数据不足前只报告不改排序。 | 中 |
 | 能力矩阵本地评测 harness（P2） | 扩 `scripts/qa`：更新后旧值干扰、时间推理、拒答、归档/选择性遗忘、隐式冲突、跨 episode、预算与延迟；参考 LongMemEval、MemoryAgentBench、MemBench、STALE、BEMULA。 | 中 |
@@ -68,5 +69,5 @@
 | 事项 | 说明 |
 |---|---|
 | 发布前验收 | `npm run qa:e2e`（需真实 `DSH_HOME` / vault / 模型余额）+ Obsidian 本机 reload 后实测面板与侧栏 |
-| 换机/重装后确认版本 | 本机 `notes-assistant` 已于 **2026-10-18 11:59** 装到 **0.8.2**（`install-manifest.json` 可查）；只有换机或重装后才需要重新确认，不是当前待办 |
+| 换机/重装后确认版本 | 本机 `notes-assistant` 已于 **2026-12-16 01:18** 装到 **0.8.4**（`install-manifest.json` 可查；随后用 pnpm 重新链接了 0.8.4，真实预设回归 26/26 通过）；只有换机或重装后才需要重新确认，不是当前待办 |
 | 真实笔记里试用 C9-A′ | 需要真实笔记会话样本才能度量"暴露 → 被读 → 被引用"；在此之前不要为个位数调用建重型指标 |
