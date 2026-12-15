@@ -17,7 +17,7 @@
 //
 // 零 token：只创建会话，不发消息。需要本机已安装 dsh + notes-assistant profile，
 // 否则按设计 SKIP 并 exit 0（与 scripts/test-panel-auth.mjs 同一约定）。
-import { readFileSync, existsSync, mkdtempSync, mkdirSync, rmSync, openSync, closeSync, copyFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, existsSync, mkdtempSync, mkdirSync, rmSync, openSync, closeSync, copyFileSync, cpSync, writeFileSync } from 'node:fs';
 import { pruneWorkspaces } from './lib/workspace-registry.mjs';
 import { seedIsolatedHome, removeIsolatedHome } from './lib/isolated-dsh-home.mjs';
 import { buildPresetDeclarationBlock } from './lib/preset-declaration.mjs';
@@ -275,7 +275,7 @@ if (existsSync(realManifestPath)) {
 // 实测直接把进程打成 `exit=-1073740791`（栈溢出）。它也不再种退役的 `.agent-presets/<profile>/`
 // （那个目录 2026-09-26 起不再被写入，探针也不需要）。
 const dshHome = mkdtempSync(join(tmpdir(), 'dsh-preset-home-'));
-seedIsolatedHome(dshHome, realDshHome, {});
+const seededHome = seedIsolatedHome(dshHome, realDshHome, {});
 const patch = join(dshHome, 'profiles', 'notes-assistant', 'notes-assistant.patch.yml');
 
 // Stage what dsh 0.1.7 actually needs, into the PROFILE directory: the preset body files (the
@@ -295,6 +295,18 @@ const isolatedProfile = join(dshHome, 'profiles', 'notes-assistant');
 // the kind of copy that goes stale; the assertion below now checks it against the contract's list.
 for (const name of ['math-memory.mjs', 'note-tools.mjs', 'hook-frontmatter.mjs', 'engine-shared.mjs']) {
   copyFileSync(join('dsh', 'preset', name), join(isolatedProfile, name));
+}
+// In the copy fallback (sandboxed Windows refuses the junction), the copied
+// bundle package still holds the last installed release. Overwrite that temp
+// copy with this checkout before booting so the host route assertions exercise
+// the code under review, not a stale install. The normal junction path is never
+// overwritten, so the user's real node_modules is never touched.
+if (seededHome.nodeModulesMode === 'copy') {
+  const copiedBundle = join(isolatedProfile, 'node_modules', 'dsh-math-memory');
+  if (existsSync(copiedBundle)) {
+    cpSync(join(repoRoot, 'dsh'), join(copiedBundle, 'dsh'), { recursive: true, force: true });
+    copyFileSync(join(repoRoot, 'package.json'), join(copiedBundle, 'package.json'));
+  }
 }
 {
   const layerPath = join(isolatedProfile, 'cordis.patch.yml');

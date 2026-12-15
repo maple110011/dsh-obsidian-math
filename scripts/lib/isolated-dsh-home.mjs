@@ -12,7 +12,7 @@
 // 并把启动 profile 所需的文件**种**进去（profile 文件 + 预设 + `node_modules` 符号链接）。
 // 种进去的文件是从真实 home **复制**的，所以探针仍然在测"用户实际装的那套"，只是写的是副本。
 import { cpSync, existsSync, mkdirSync, symlinkSync, readdirSync, lstatSync, rmSync, rmdirSync, unlinkSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 /**
  * 把 `realHome` 里启动 `profile` 所需的东西种进 `home`。
@@ -51,23 +51,49 @@ export function seedIsolatedHome(home, realHome, opts = {}) {
   // 但 dsh 往里写的东西（storage/session）落在临时 home 里 —— 这正是我们要的边界。
   const realModules = join(realProfile, 'node_modules');
   let linked = false;
+  let nodeModulesMode = 'none';
   if (existsSync(realModules) && !existsSync(join(profileRoot, 'node_modules'))) {
     try {
       symlinkSync(realModules, join(profileRoot, 'node_modules'), 'junction');
       linked = true;
+      nodeModulesMode = 'link';
     } catch (error) {
       console.warn(`isolated-dsh-home: node_modules junction 建不起来：${String(error?.message ?? error)}`);
+      // Sandboxed Windows can refuse the junction even though the copied
+      // profile is valid. Seed just the two plugin-owned packages by COPY:
+      // they are small, plain directories and are all the probe's package
+      // rows resolve. Without this fallback the bundle row is skipped and
+      // the test misreads "host half never mounted" as a route regression
+      // (2026-12-15, DSH 0.3.0-rc.1).
+      try {
+        const copied = [];
+        for (const name of ['dsh-math-memory', '@dsh-math-memory']) {
+          const from = join(realModules, name);
+          if (!existsSync(from)) continue;
+          const to = join(profileRoot, 'node_modules', name);
+          mkdirSync(dirname(to), { recursive: true });
+          cpSync(from, to, { recursive: true });
+          copied.push(name);
+        }
+        if (copied.length > 0) {
+          linked = true;
+          nodeModulesMode = 'copy';
+          console.warn(`isolated-dsh-home: 改为复制插件包 ${copied.join(', ')}（保留真实安装内容，不链接用户 node_modules）`);
+        }
+      } catch (copyError) {
+        console.warn(`isolated-dsh-home: plugin package copy fallback failed: ${String(copyError?.message ?? copyError)}`);
+      }
     }
   }
 
   const patch = join(profileRoot, `${profile}.patch.yml`);
   // 种子的结果直接说出来：探针起不来时，第一件要判断的事就是"副本到底种全了吗"。
-  console.log(`  [seed] ${profileRoot}：${copied} 个文件${linked ? ' + node_modules 链接' : ''}`);
+  console.log(`  [seed] ${profileRoot}：${copied} 个文件${linked ? ' + node_modules' : ''}`);
 
   const storages = join(home, 'storages');
   if (!existsSync(storages)) { try { mkdirSync(storages, { recursive: true }); } catch { /* ignore */ } }
 
-  return { profileRoot, patch: existsSync(patch) ? patch : null };
+  return { profileRoot, patch: existsSync(patch) ? patch : null, nodeModulesMode };
 }
 
 /**

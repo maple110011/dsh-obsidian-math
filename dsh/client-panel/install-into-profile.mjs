@@ -335,7 +335,7 @@ export function installClientIntoProfile(profileHome, opts = {}) {
         platform: "web"
       }
     },
-    peerDependencies: { react: "^18.2.0" }
+    peerDependencies: { react: "^19.3.1" }
   };
   writeFileSync(join(pkgDir, "package.json"), JSON.stringify(pkgJson, null, 2) + "\n", "utf8");
   log("installed package into: " + pkgDir);

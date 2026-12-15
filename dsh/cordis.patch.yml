@@ -73,6 +73,10 @@
 
       - id: tool-fs
         name: '@deepseek-ai/dsh-tool-fs'
+        # dsh 0.2.3-alpha.2 起 applyPatch 默认跟随 edit（默认 true），会悄悄把
+        # apply_patch 加进本预设的“最小工具集”。显式保持旧默认，不扩大模型可见工具面。
+        config:
+          applyPatch: false
 
       - id: tool-fs-search
         name: '@deepseek-ai/dsh-tool-fs-search'

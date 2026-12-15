@@ -5090,7 +5090,7 @@ class MemoryEngine {
     return report;
   }
 
-  async sectionForAgent(agent) {
+  sectionForAgent(agent) {
     const config = this.#config;
     try {
       const sessionCwd = agent?.session?.header?.cwd ?? agent?.session?.cwd;
@@ -5145,19 +5145,22 @@ export async function apply(ctx, config) {
     computeCorpusStats: notes.computeCorpusStats,
     resolveWorkspaceRoot: notes.resolveWorkspaceRoot
   });
-  ctx.on("system-prompt/assemble", async (assembly, context, next) => {
-    const assembled = await next();
-    if (context?.agent === undefined) return assembled;
-    const text = await engine.sectionForAgent(context.agent);
-    // Dialogue capture (obelisk-comparison.md §5): fire-and-forget, throttled,
-    // marker-idempotent. Runs off the assemble path so it never blocks the
-    // prompt; the per-session lastSeq marker keeps it a cheap no-op most times.
-    setTimeout(() => engine.captureNow(), 0);
-    if (text === "") return assembled;
-    return {
-      ...assembled,
-      sections: [...assembled.sections, { name: "dsh-math:memory", text }]
-    };
+  // 当前 DSH 把系统提示章节建模为有序 provider。注册 section 会让宿主自己处理
+  // 章节排序、准入、滚动替换和退役；不要再改写 system-prompt/assemble waterfall
+  // 的结果（那样绕开了宿主维护的 system/message 增量状态）。10300 排在 DSH
+  // 内置章节之后（SECTION_ORDERS 目前最大 10200），保持原先“追加到末尾”的位置。
+  ctx.systemPrompt.section({
+    name: "dsh-math:memory",
+    order: 10300,
+    text: (context) => {
+      if (context?.agent === undefined) return "";
+      const text = engine.sectionForAgent(context.agent);
+      // Dialogue capture (obelisk-comparison.md §5): fire-and-forget, throttled,
+      // marker-idempotent. Runs off the assemble path so it never blocks the
+      // prompt; the per-session lastSeq marker keeps it a cheap no-op most times.
+      setTimeout(() => engine.captureNow(), 0);
+      return text;
+    }
   });
 
   // Startup sweep: persist any sessions left over from the previous process

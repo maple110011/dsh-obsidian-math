@@ -33,7 +33,7 @@ dsh --profile notes-assistant --port 3180
 
 ## Requirements
 
-- Obsidian desktop and Node.js 22.5 or newer. Harness versions from `dsh` 0.2.2 raise that floor to **Node.js 24.9** themselves — this plugin adds no such requirement of its own.
+- Obsidian desktop. The npm package's own Node.js floor is 22.5; DSH 0.3.0-rc.1 itself requires Node.js 24.22.3 or newer in the 24.x line, or 26.13.1 or newer.
 - DeepSeek Harness (`@deepseek-ai/dsh`, **requires ≥ 0.1.7-rc.2**) with a configured DeepSeek model.
 - Default port 3180. The regular dsh web uses 3080; the two can run at the same time.
 
@@ -68,7 +68,7 @@ Open the sidebar and start a conversation. At the start of each session the assi
 Development commands:
 
 ```bash
-npm test          # syntax + 478 zero-token regression checks + 69 route-level checks + 8 real-dsh handshake checks + 24 loopback-proxy checks + installer e2e (drift detection)
+npm test          # syntax + 481 zero-token regression checks + 70 route-level checks + 8 real-dsh handshake checks + 24 loopback-proxy checks + installer e2e (drift detection)
 npm run qa        # engine probe (no API cost)
 node scripts/build-obsidian.mjs   # rebuild main.js after changing shared files
 ```

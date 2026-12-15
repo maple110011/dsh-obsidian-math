@@ -1,6 +1,6 @@
 # 文档索引（先看这里）
 
-> 这是本仓库文档的**唯一入口**。版本 **0.8.3**（最后整理：2026-10-18）。
+> 这是本仓库文档的**唯一入口**。版本 **0.8.3**（最后整理：2026-12-15）。
 > 读者假定：你大致知道这是个「Obsidian 里的数学笔记助手」，但不需要先了解它的全部历史和内部术语。
 > 新增、移动或废弃文档必须同步本页；`scripts/check-doc-layout.mjs` 会检查「每份 docs 文档都能从本页到达」以及「文档间的链接都存在」。
 
@@ -83,6 +83,8 @@
 | [dsh-0.1.7-adaptation.md](dsh-0.1.7-adaptation.md) | dsh 0.1.7 preset 声明机制的适配取证 |
 | [dsh-0.2.0-adaptation.md](dsh-0.2.0-adaptation.md) | dsh 0.2.0 适配：接口核对、修了哪三处 |
 | [dsh-0.2.1-assessment-2026-10-17.md](dsh-0.2.1-assessment-2026-10-17.md) | dsh 0.2.1 适配评估（含 P1 结论回退） |
+| [dsh-0.2.2-assessment-2026-11-04.md](dsh-0.2.2-assessment-2026-11-04.md) | dsh 0.2.2-rc.1 适配评估：0 条破坏性变更，三条安装通道实测通过 |
+| [dsh-0.3.0-rc.1-assessment-2026-12-15.md](dsh-0.3.0-rc.1-assessment-2026-12-15.md) | dsh 0.3.0-rc.1 适配与性能评估：修 ctx.root、Web 路由准入、fs version 缓存等；含合成基准与改进建议 |
 | [dsh-native-refactor.md](dsh-native-refactor.md) | 0.7.1 的 dsh-native 分发重构（已完成） |
 | [dsh-panel-research.md](dsh-panel-research.md) | dsh web 面板机制调研（2026-08 快照） |
 | [design-intake-2026-09-10.md](design-intake-2026-09-10.md) | 2026-09-10 的用户问题评估；§2/§3 的否决项勿重议 |

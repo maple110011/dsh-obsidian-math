@@ -56,11 +56,18 @@ async function loadDefineTool(ctx) {
   if (typeof internal?.import === "function") {
     // The profile directory is the correct resolution anchor: app-boot heals
     // `$DSH_HOME/profiles/node_modules` with links to every dsh package, while
-    // `ctx.loader.ctx.baseUrl` points at the preset directory and cannot see
+    // `ctx.loader.ctx.baseUrl` may point at the preset directory and cannot see
     // `@deepseek-ai/dsh-tools`.
-    const base = ctx.root?.baseUrl ?? ctx.loader?.ctx?.baseUrl ?? ctx.baseUrl;
+    //
+    // Cordis 4.2 (DSH 0.2.2-rc.2+) removed the `ctx.root` getter. Reading it
+    // throws "cannot get property \"root\" without inject" and takes the whole
+    // preset down with it. The root context is still available through the
+    // stable `cordis.root` symbol; pure-JS plugins cannot import `Context`, so
+    // use the same symbol directly as the upgrade guide prescribes.
+    const rootContext = ctx[Symbol.for("cordis.root")];
+    const base = rootContext?.baseUrl ?? ctx.loader?.ctx?.baseUrl ?? ctx.baseUrl;
     if (base === undefined) {
-      throw new Error("note-tools: cannot resolve the harness module base (ctx.root.baseUrl is unset)");
+      throw new Error("note-tools: cannot resolve the harness module base (root baseUrl is unset)");
     }
     const module = await internal.import("@deepseek-ai/dsh-tools", base, {});
     if (typeof module.defineTool !== "function") {
@@ -243,7 +250,10 @@ async function listNotes(ctx, rootTarget, signal, excludePatterns, extraExcludeD
         if (isExcluded(entry.name, relDir, excludePatterns)) continue;
         if (!ctx.fs.contains(rootTarget, entry.target)) continue;
         const rel = relDir === "" ? entry.name : `${relDir}/${entry.name}`;
-        notes.push({ path: rel, name: rel.slice(0, -3), target: entry.target });
+        // Keep the listing's cheap freshness metadata (dsh 0.3 FsDirEntry has
+        // version + size). Passing it down avoids a second stat for every note
+        // and, critically, does not depend on the removed mtime fields.
+        notes.push({ path: rel, name: rel.slice(0, -3), target: entry.target, version: entry.version, size: entry.size });
       }
     }
   }
@@ -271,13 +281,24 @@ export { parseHookFrontmatter };
 
 // ── incremental note-text cache (memory v2 perf, D) ─────────────────────────
 // note_recall / note_links previously read every .md on every call. This cache
-// reuses the raw text while a file's mtime+size stay unchanged: per call the
-// cost drops to a metadata stat plus reading only files that actually changed.
+// reuses the raw text while the host's freshness token and size stay unchanged.
+// Current dsh FsInfo/FsDirEntry expose an opaque `version` token (no mtimeMs),
+// so comparing only size would return stale text after a same-size edit.
 const NOTE_CACHE_LIMIT = 5000;
-const noteReadCache = new Map(); // rootPath -> Map<relPath, {mtimeMs, size, raw}>
+const noteReadCache = new Map(); // rootPath -> Map<relPath, {version, size, raw}>
 
-export function cacheEntryFresh(entry, mtimeMs, size) {
-  return entry !== undefined && entry !== null && entry.mtimeMs === mtimeMs && entry.size === size;
+export function cacheEntryFresh(entry, version, size) {
+  return entry !== undefined && entry !== null
+    && entry.version !== undefined && entry.version === version
+    && entry.size === size;
+}
+
+/** Normalize the fs freshness token; mtime is only a compatibility fallback. */
+function freshnessOf(info) {
+  if (info?.version !== undefined) return info.version;
+  if (typeof info?.mtimeMs === "number") return info.mtimeMs;
+  if (info?.mtime instanceof Date) return info.mtime.getTime();
+  return undefined;
 }
 
 async function readNoteTextCached(ctx, rootPath, note, signal) {
@@ -286,24 +307,28 @@ async function readNoteTextCached(ctx, rootPath, note, signal) {
     cache = new Map();
     noteReadCache.set(rootPath, cache);
   }
-  let info;
-  try {
-    info = await ctx.fs.stat(note.target, signal);
-  } catch {
-    return null;
+  let version = note.version;
+  let size = typeof note.size === "number" ? note.size : -1;
+  if (version === undefined) {
+    let info;
+    try {
+      info = await ctx.fs.stat(note.target, signal);
+    } catch {
+      return null;
+    }
+    if (info === undefined) return null;
+    version = freshnessOf(info);
+    size = typeof info.size === "number" ? info.size : -1;
   }
-  if (info === undefined) return null;
-  const mtimeMs = typeof info.mtimeMs === "number" ? info.mtimeMs : (info.mtime instanceof Date ? info.mtime.getTime() : 0);
-  const size = typeof info.size === "number" ? info.size : -1;
   const hit = cache.get(note.path);
-  if (cacheEntryFresh(hit, mtimeMs, size)) return hit.raw;
+  if (cacheEntryFresh(hit, version, size)) return hit.raw;
   let raw;
   try {
     raw = await ctx.fs.readText(note.target, signal);
   } catch {
     return null;
   }
-  cache.set(note.path, { mtimeMs, size, raw });
+  cache.set(note.path, { version, size, raw });
   if (cache.size > NOTE_CACHE_LIMIT) noteReadCache.delete(rootPath); // rebuild lazily on a huge vault
   return raw;
 }

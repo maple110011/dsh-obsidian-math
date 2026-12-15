@@ -21,6 +21,7 @@ function check(name, condition, detail = '') {
 
 // ── harness: capture the registered handler, then drive it ──────────────────
 let handler = null;
+let route = null;
 // Mutable on purpose: section 2b needs an empty registry and then one that
 // points at the test vault (the registry is the server-side root anchor).
 const registry = { items: [{ id: 'w1', path: 'D:/notes', title: 'notes' }] };
@@ -28,10 +29,13 @@ const ctx = {
   workspaceRegistry: { list: () => registry.items },
   logger: { warn: () => {} },
   effect: (fn) => { fn(); },
-  webServer: { register: (route) => { handler = route.handler; } }
+  webServer: { register: (registered) => { route = registered; handler = registered.handler; } }
 };
 applyPanel(ctx);
 check('routes: the /memory-panel prefix handler is registered', typeof handler === 'function');
+check('routes: the prefix row explicitly opts into the plugin-owned anonymous gate',
+  route?.kind === 'prefix' && route?.path === '/memory-panel' && route?.auth === 'anonymous',
+  JSON.stringify({ kind: route?.kind, path: route?.path, auth: route?.auth }));
 
 /** One synthetic request; returns { status, body, json }. */
 async function call({ method = 'GET', path = '/memory-panel/state', body, headers = {}, peer = '127.0.0.1' }) {
@@ -406,6 +410,7 @@ try {
   // 400 by the catch), which looked exactly like a refusal; once the writers create `.deepseek/`, the
   // truth surfaced as a 200.
   setEnv('s3cret-token', undefined);
+  registry.items = [{ id: 'w1', path: vault, title: 'vault' }];
   const beforeNoRoot = readFileSync(configPath, 'utf8');
   const flagNoRoot = await call({ method: 'POST', path: '/memory-panel/config-flag', headers: auth, body: { field: 'enabled', enabled: true } });
   check('routes: /config-flag with no env root still resolves a SERVER-side root, never a caller-chosen one',

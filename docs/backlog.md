@@ -16,6 +16,7 @@
 | 剩余 4 个记忆开关是否做 UI | `dialogueIndex` / `reminders` / `audit` / `captureSubagents` 目前只能手改 `.deepseek/config.md`；建议不做（避免设置页变成开关墙） | [`settings-surfaces-2026-09-26.md`](settings-surfaces-2026-09-26.md) §3 |
 | `baseline.json` 去留 | `scripts/qa/runs/*/baseline.json` 已提交但**没有代码读它**。二选一：让守卫真的消费它，或移出 git 当本机产物。在此之前不要声称"可 CI 比对" | [`memory/testing.md`](memory/testing.md) |
 | persona / vault 协议的「Obsidian」措辞 | 是否把 persona 与产品协议里的「Obsidian」改成「工作区」（纯语义改动，需拍板） | 本文 |
+| `engines.node` 是否跟上 dsh 0.3.0-rc.1 的 `^24.22.3 || >=26.13.1` | 插件现写 `>=22.5`，而当前宿主自己要求 Node.js 24.22.3+（24.x）或 26.13.1+。抬下限会打断仍在旧 Node 上跑旧 DSH 的用户（npm 警告，不阻断）。二选一：抬到宿主下限，或保持 `>=22.5` 并在 README/CHANGELOG 明说宿主前提（README 已说明）。**这是支持矩阵决定，不是 bug** | [`dsh-0.3.0-rc.1-assessment-2026-12-15.md`](dsh-0.3.0-rc.1-assessment-2026-12-15.md) §5 |
 
 ## 二、工程待办（可在仓库内直接推进）
 
@@ -27,6 +28,8 @@
 | 自指式断言收口 | 把「import 常量再断言」与残留魔法数（`cards === 5` 等）改为独立推导或从清单注入 | 低 |
 | `engine-probe` ground truth 夹具化 | 真实 vault 的用例抽象成合成 vault 等价语料；保留本机真实探针作验收。当前真实库 11/12 的红项是 vault 内容漂移 | 中 |
 | hook 卡审计重复读 | `writeGain` 复用审计已读的文本，去掉每卡多一次 `readFileSync`（每日一次、卡片百级，非热路径） | 低 |
+| 记忆章节每轮重算（性能，P1） | 合成夹具实测热调用一轮 `sectionForAgent` 中位 116 ms、94 次 `readFileSync`；先按宿主 fs version 缓存 `memoDigest` 的读取/分词和 `buildMemorySection` 的静态段，再处理每轮日志目录扫描。验收用同一夹具：注入文本保持一致，每轮读文件数降到个位数。 | 中 |
+| `note_recall` 全量重新分词（性能，P2） | 原文缓存本轮已迁移到宿主 fs version token 并省掉逐篇 stat；热调用仍每次重分词全部候选。下一步按 version+size 缓存每篇 token 与 docFreq、查询时只算分，并先补排序不回归的确定性基准。 | 中 |
 | 3 类陷阱压力样例进引擎探针 | 造 Cognitive Bias / Task Boundary / Trauma 的数学版 ground truth 进 `scripts/qa/engine-probe.mjs` | 中 |
 | home 层 patch 同 id 检测 | 启动/安装时检测 `$DSH_HOME/cordis.patch.yml` 是否与插件 posture 同 id（0.2.0 起 home 层压过 profile 层）；有则**点名提示**，不自动改用户文件 | 中 |
 | `defaultPreset` 支点加固 | 组合出的沙箱/审批默认值目前只靠 `defaultPreset: math-memory-locked` 通过启动检查；给 preset 表补一行反向映射（安全配置需单独拍板） | 低 |
@@ -56,6 +59,7 @@
 | 记忆诱发退化被动信号 | 有/无记忆对照的答案质量（LLM-judge）作为体检健康指标；需接 judge | 低 |
 | session 路径编码 / 上游崩溃 | 本插件归因看日志头 `cwd`，不受目录名编码影响；上游对含 `~FFFD~` 目录会 boot 失败（陷阱 18），只能等上游 | 观察 |
 | 1.0 缺口 | ①理解状态与卡点 ②技巧的调用体系 ③主动教学闭环 ④复习调度——这才是 1.0 的定义 | 高（方向） |
+| 会话捕获改走投影/事件订阅 | 现在扫磁盘会话日志（`math-memory.mjs` 的 `findSessionLogs`），能工作但绕过宿主事实源。dsh 0.2.2 起 `sessionProjections.register` 是异步的、并新增独立 Session API（快照/事件日志订阅）。触发：现有扫描出现漏捕/重复，或要做实时捕获时 | 低 |
 
 ## 四、用户动作（agent 不自动做）
 

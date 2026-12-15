@@ -12,6 +12,7 @@ import { join, resolve, dirname } from 'node:path';
 import { zstdCompressSync } from 'node:zlib';
 
 import {
+  apply as applyNotePlugin,
   parseHookFrontmatter,
   tokenize,
   computeDocFreq,
@@ -40,6 +41,7 @@ import {
 } from '../dsh/preset/note-tools.mjs';
 import { HOOK_SCHEMA_VERSION } from '../dsh/preset/hook-frontmatter.mjs';
 import {
+  apply as applyMemoryPlugin,
   buildAuditReport,
   resolveBudgetTier,
   BUDGET_TIERS,
@@ -256,7 +258,8 @@ const priorHigh = hookPrior({ verified: 'user-confirmed', success_rate: '0.9', u
 const priorLow = hookPrior({ verified: 'single-source', success_rate: '0.2', uses: '1' });
 check('prior: confirmed+strong beats single+weak', priorHigh > priorLow, 'high=' + priorHigh.toFixed(3) + ' low=' + priorLow.toFixed(3));
 check('prior: non-hook is neutral 0.5', hookPrior(null) === 0.5);
-check('prior: fresh beats stale (recency)', hookPrior({ verified: 'user-confirmed', success_rate: '0.8', uses: '5' }, '2026-08-20') > hookPrior({ verified: 'user-confirmed', success_rate: '0.8', uses: '5' }, '2020-01-01'));
+const recentDay = new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10);
+check('prior: fresh beats stale (recency)', hookPrior({ verified: 'user-confirmed', success_rate: '0.8', uses: '5' }, recentDay) > hookPrior({ verified: 'user-confirmed', success_rate: '0.8', uses: '5' }, '2020-01-01'));
 
 // The plugin-owned stats fields arrive as text out of a user-editable file, so
 // they are untrusted input: a hand-edit must not be able to push the prior off
@@ -465,7 +468,70 @@ const statsAfter = JSON.parse(readFileSync(join(cacheDir, 'retrieval-stats.json'
 check('B1: stats zeroed after merge', statsAfter['.deepseek/memory/records/rec-a.md']?.uses === 0);
 
 // ── 10. D: cache freshness helper ───────────────────────────────────────────
-check('cacheEntryFresh', cacheEntryFresh({ mtimeMs: 1, size: 2, raw: 'x' }, 1, 2) === true && cacheEntryFresh({ mtimeMs: 1, size: 2, raw: 'x' }, 1, 3) === false);
+check('cacheEntryFresh compares the host freshness token AND size (same-size change invalidates)',
+  cacheEntryFresh({ version: 'v1', size: 2, raw: 'x' }, 'v1', 2) === true
+  && cacheEntryFresh({ version: 'v1', size: 2, raw: 'x' }, 'v2', 2) === false
+  && cacheEntryFresh({ version: 'v1', size: 2, raw: 'x' }, 'v1', 3) === false);
+
+// DSH 0.3 FsDirEntry carries version+size, not mtimeMs. The note tool must use
+// that token (and must not need one extra stat per note): a same-size edit is
+// exactly the case an mtime-less size-only cache would return stale text for.
+{
+  const cacheRoot = mkdtempSync(join(tmpdir(), 'dsh-note-version-'));
+  const absoluteRoot = resolve(cacheRoot);
+  const rootTarget = { targetKey: 'root', displayPath: absoluteRoot };
+  const noteTarget = { targetKey: 'note', displayPath: join(absoluteRoot, 'alpha.md') };
+  let version = 'v1';
+  let body = 'ALPHA token';
+  let noteStatCalls = 0;
+  const definitions = [];
+  const ctx = {
+    systemPrompt: { section: () => () => {} },
+    tools: { register: (definition) => { definitions.push(definition); return () => {}; } },
+    loader: { internal: { import: async () => ({ defineTool: (definition) => definition }) } },
+    baseUrl: 'file:///dsh-note-version-test/',
+    fs: {
+      resolve: async () => rootTarget,
+      stat: async (target) => target === rootTarget
+        ? { version: 'root', type: 'directory', size: 0 }
+        : (noteStatCalls += 1, { version, type: 'file', size: body.length }),
+      contains: () => true,
+      listDir: async () => [{ name: 'alpha.md', type: 'file', target: noteTarget, version, size: body.length }],
+      readText: async () => body
+    }
+  };
+  ctx[Symbol.for('cordis.root')] = { baseUrl: 'file:///root/' };
+  await applyNotePlugin(ctx, { vaultRoot: absoluteRoot });
+  const recall = definitions.find((definition) => definition.name === 'note_recall');
+  const first = await recall.execute({ query: 'ALPHA' }, {});
+  version = 'v2';
+  body = 'BRAVO token';
+  const second = await recall.execute({ query: 'BRAVO' }, {});
+  check('note cache: dsh 0.3 fs version invalidates a same-size edit',
+    first.matches.some((match) => match.snippet.includes('ALPHA'))
+    && second.matches.some((match) => match.snippet.includes('BRAVO')));
+  check('note cache: listDir version avoids a stat per note', noteStatCalls === 0);
+  rmSync(cacheRoot, { recursive: true, force: true });
+}
+
+// DSH 0.3 prefers ordered prompt sections. Pin the provider registration that
+// replaced the old system-prompt/assemble waterfall rewrite, and its dynamic text.
+{
+  const sections = [];
+  const definitions = [];
+  const ctx = {
+    systemPrompt: { section: (definition) => { sections.push(definition); return () => {}; } },
+    tools: { register: (definition) => { definitions.push(definition); return () => {}; } },
+    loader: { internal: { import: async () => ({ defineTool: (definition) => definition }) } },
+    baseUrl: 'file:///dsh-memory-section-test/'
+  };
+  ctx[Symbol.for('cordis.root')] = { baseUrl: 'file:///root/' };
+  await applyMemoryPlugin(ctx, { enabled: true, vaultRoot: root, sessionsRoot: '', auditEnabled: false, dialogueIndex: false, reminders: true, sessionCapture: false });
+  const section = sections.find((entry) => entry.name === 'dsh-math:memory');
+  const text = typeof section?.text === 'function' ? section.text({ agent: { session: { id: 'test', header: { cwd: root }, log: [] } } }) : '';
+  check('memory section: registered through ctx.systemPrompt.section with dynamic text',
+    typeof section?.text === 'function' && section.order > 10200 && text.includes('## 分层长期记忆'));
+}
 
 // ── 15. BM25 scorer (memory v3 S2) ─────────────────────────────────────────
 const bmDocs = [
@@ -2352,7 +2418,7 @@ check('archive: a real memory card is still archived',
       "source: '[[ep-1]]'", 'hook:', '  operator: probability', '  verified: single-source', '  uses: 0', '---', '', '# 卡', ''
     ].join('\n'), 'utf8');
     writeFileSync(join(dir, 'fresh.md'), [
-      '---', 'title: 常用卡', 'type: fact', 'status: active', 'updated: 2026-10-01',
+      '---', 'title: 常用卡', 'type: fact', 'status: active', 'updated: ' + recentDay,
       "source: '[[ep-2]]'", 'hook:', '  operator: analysis', '  verified: single-source', '  uses: 5', '---', '', '# 卡', ''
     ].join('\n'), 'utf8');
     return root;

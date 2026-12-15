@@ -8,6 +8,78 @@
 - [`changelog-2026-Q3.md`](changelog-2026-Q3.md) —— 2026-08 ～ 2026-09 的历史分段（只读）
 - 本文件 = **2026-10 起**（最新在上；新条目追加在本索引之后）
 
+## 2026-12-15 · 适配 dsh 0.3.0-rc.1：修复预设装载、路由准入、提示词注册与笔记缓存（**已实现**）
+
+**触发**：用户要求全面评估插件并为当前 DSH 完成适配，同时给出性能优化建议。本轮读取本机安装的 `@deepseek-ai/dsh` 版本（`0.3.0-rc.1`）、安装包里的 `docs/upgrade-guide/README.md` 及对应源码，从上次报告的 `0.2.2-rc.1` 逐节核对到当前版本。完整判定、读数和复现入口见 [dsh-0.3.0-rc.1-assessment-2026-12-15.md](dsh-0.3.0-rc.1-assessment-2026-12-15.md)。
+
+### 改动
+
+1. **修复预设装载阻断（`ctx.root`）**：当前 Cordis 4.2 删除了 `ctx.root` getter，插件在 `note-tools.mjs` 的 `loadDefineTool` 读取它时会抛出 "cannot get property root without inject"，真实 DSH 的 `session/create` 返回失败。改用升级指南规定的 `ctx[Symbol.for("cordis.root")]` 取得根上下文，并保留 `ctx.loader?.ctx?.baseUrl`、`ctx.baseUrl` 回退。真实 DSH 自建 profile 的 10/10 与真实部署副本的 26/26 都从失败变为通过。
+2. **Web 路由鉴权（默认 required → 插件自有门）**：DSH 0.2.2-rc.2 起命名路由默认要求宿主鉴权。给 `/memory-panel` 注册项显式加 `auth: "anonymous"`，因为插件自己检查 loopback、Origin、共享令牌及服务端 root 白名单；测试固定这个声明。真实 DSH 上该路由无 cookie 时返回 200（在允许的 root 下）和 403（外部 root）。
+3. **提示词章节注册迁移**：把 `ctx.on("system-prompt/assemble")` 对整段汇编结果的改写迁移成当前 DSH 推荐的 `ctx.systemPrompt.section({ name: "dsh-math:memory", order: 10300, text: (context) => ... })`。排序 10300 在宿主内置最大 10200 之后，保持原先追加在末尾的位置；没有 Agent 的诊断组装返回空文本。`MemoryEngine.sectionForAgent` 去掉不必要的 `async`。
+4. **文件新鲜度缓存改用 `version` 令牌并省掉逐篇 stat**：当前 `FsInfo`/`FsDirEntry` 只有不透明的 `version`、`type`、`size`，没有 `mtimeMs`/`mtime`。旧缓存把 mtime 读成 0，实际只按大小判断，文件被改成相同长度后会返回旧文本。现在缓存保存 `version + size`，优先用目录枚举返回的令牌，缺失时才 `ctx.fs.stat`。这同时消除了每次 `note_recall` 对每篇文档的额外 stat。测试用例把 `ALPHA token` 改成同长度的 `BRAVO token` 后确认第二次检索得到新内容。
+5. **其他契约对齐**：客户端包与安装模板的 `react` peer 从 `^18.2.0` 改为 `^19.3.1`；从 `build-client.mjs` 删掉已经不存在的 `@deepseek-ai/dsh-client-runtime/client` 外部依赖（客户端源码从未导入它）；在 `agent.cordis.yml` 的 `tool-fs` 行显式设置 `applyPatch: false`，并重新生成 `dsh/cordis.patch.yml` 与 `dsh/profile/cordis.patch.yml`，不扩大预设的最小工具集。`main.js` 已重建并由 `check-bundle-freshness` 验证逐字节一致。
+6. **测试夹具修正**：Windows 沙箱拒绝 junction 时，隔离 home 改为复制插件包（仅在该临时副本里用当前检出覆盖宿主 `dsh/` 文件，避免把安装旧版本误判成源码回归）。路由测试在切到“没有 env root”分支前恢复 registry 的测试 vault；两个按固定旧日期判断“新鲜”的记忆测试夹具改成相对当前日期。记忆回归由 478 增至 **481**（新增 fs version 同大小改写、避免逐篇 stat、`ctx.systemPrompt.section` 注册三组断言），面板路由由 69 增至 **70**（显式匿名路由准入断言）。
+
+### 性能评估（零 token、合成夹具）
+
+报告 §4 记录了探针读数：240 张记录卡、80 张模板、120 条 episode、60 条备忘录、120 份日志、300 篇笔记在 Node `v24.24.0` 下，热身后一次记忆章节生成本机中位 **116.2 ms**，每轮仍有 **94 次 `readFileSync`、120 次 `statSync`、125 次 `readdirSync`**。其中 `memoDigest` 占 56.5 ms，递归 `findSessionLogs` 占 23.2 ms，带预计算 memo 的 `buildMemorySection` 占 35.6 ms；`note_recall` 冷调用 1,099.3 ms，热调用中位 178.6 ms（不再读原文，但仍全量重分词与排序）。
+
+**建议的下一步**（未在本轮实施，已登记到 [backlog.md](backlog.md)）：先按宿主文件 `version` 缓存 `memoDigest` 的读取/分词和静态章节；再把会话日志递归扫描移出提示词同步路径（会话投影/事件订阅或增量索引）；随后为 `note_recall` 缓存已分词文档和文档频次，查询时只打分。所有这些改动都需先以“同一合成夹具的注入文本逐字节相等、排序不回归”作为门禁。
+
+### 验证
+
+- 定向：`test-memory` **481/481**；`test-panel-routes` **70/70**；`test-agent-preset`（真实 dsh，无 token）**26/26**；`test-real-profile-accept` **10/10**；`check-patch-yaml` **28/28**；文档一致性、版本一致性、preset 声明检查、preset 体文件清单、`check-engine-sync`、`check-bundle-freshness` 均通过。
+- 最终全量 `npm test`：**52/55 通过、1 SKIP、2 FAIL**，耗时 169.9 秒。剩余两条 FAIL 都是本机环境边界并与改动前基线相同：`installer e2e` 的捕获型 `spawnSync` 子进程返回 `status=null`；`link server` 的 ⑤ 真浏览器验证没有拿到 Chromium page target。SKIP 是 `panel auth e2e`（环境不允许 dsh 子进程写自身状态文件）。改动前同一环境为 47/55 通过、1 SKIP，本轮补通 5 条。
+- 环境未覆盖：真实 token 的 `npm run qa:e2e`、真实 Obsidian 窗口人工 UI 验收；esbuild 子进程在本机被拒绝（`spawn EPERM`），所以客户端只过了形制检查，逐字节重建比较留待 CI。真实 `notes-assistant` profile 仍是上次安装的文件，需要用户重装/重启时刷新。
+
+### 没做与保留决定
+
+- 没有收紧 `engines.dsh`（仍是 `>=0.1.7-rc.2`）也没有抬高 `engines.node`（仍是 `>=22.5`）：两者都接受当前版本，但更老组合本轮未复测；插件 Node 下限属支持矩阵决定，仍列在 [backlog.md](backlog.md) 的“等用户拍板”。README 已改成如实说明当前 DSH `0.3.0-rc.1` 自己要求 Node `24.22.3+/24.x` 或 `26.13.1+`。
+- 没有改用户真实 vault / profile；没有运行烧 token 的端到端验收；没有删除 `latestUserText` 使用的 `session.log` 实现字段（建议后续迁移到公开事件 API；见评估 §5）。
+
+## 2026-11-05 · dsh 0.2.2-rc.1 适配结论落地：vault 路径绝对化、门禁三态、README 记录 Node 前提（**已实现**）
+
+**触发**：用户要求核对插件对 dsh `0.2.2-rc.1`（`next` 通道）的适配。评估结论是**上游零破坏性变更**（全文见 [`dsh-0.2.2-assessment-2026-11-04.md`](dsh-0.2.2-assessment-2026-11-04.md)），本轮落地的只有评估中提出的三条**非上游**问题。
+
+**为什么上游没坏**（值得记，因为它决定了本轮只改这些）：0.2.2 重写了 `@deepseek-ai/dsh-tools`（`ToolRuntime`→`ToolsService`）、把工具执行器拆成 scope 级插件、并把 `tools` 行的 `mode` 改成 `z.never()`。这三件合起来是本轮最像"会弄坏插件"的改动，但插件对 `@deepseek-ai/*` 的**静态 import 数为 0** —— 它只经 `ctx.loader.internal.import("@deepseek-ai/dsh-tools", base)` 从宿主运行时取 `defineTool`（`note-tools.mjs:53-70`，为老安装路径写的），而该 loader API 与 `DefineToolOptions` 字段集在两版之间逐字未变；执行器缺失也不影响自带 preset（`selectExecutor` 沿 scope 链回落到 dsh-base 的 `tool-executor-native`）。
+
+### 改动
+
+**1. vault 路径绝对化（`dsh/profile/cordis.patch.yml`，两个 posture 行）**
+
+`sandbox-policy.workspaceRoot` 与 `fs-sandbox.cwd` 原来把 `DSH_WORKSPACE_ROOT` / `DSH_OBSIDIAN_VAULT` **原样**透传。dsh 对 `workspaceRoot` 硬拒绝相对路径（0.2.2 的消息是 `workspace root must be an absolute execution-world path without NUL bytes`，0.2.1 同址同错、少 NUL 后半句），连锁 `fs` / `workingDirectory` / `pwsh-sandbox` / `session-controller` 全部 pending。
+
+实测（0.2.2-rc.1，我造成的相对路径）：`dsh: warning: 16 entries did not activate`，**而 boot 照常打印带 token 的地址、web UI 照常打开** —— 用户看到"能用，但一个文件都动不了"，且没有任何门禁会红（YAML 合法、表达式在绝对路径下也完全正确）。0.2.1-rc.5 同输入同行为（17 entries），所以这**不是 0.2.2 的回归**，是既有脆弱点。
+
+修法选在 **YAML 里绝对化**，而不是安装器或 Obsidian 引导里 `resolve()`：那是**唯一**能同时覆盖三个写入方的地方（安装器的脚手架拷贝、Obsidian 注入的 `DSH_OBSIDIAN_VAULT`、以及用户自己手敲相对路径）。两行用**同一个**表达式，注释里写明为什么共享。
+
+**2. 新守卫：`check-patch-yaml.mjs` 真的求值那两个 `!!js` 表达式**（+3 条断言，25→28）
+
+只断言一条性质、不规定实现：**喂相对路径进去，结果必须仍是绝对路径**（win32/posix 各若干例，含 `.\vault`、`rel/dir`）。它同时守住"有人把表达式删了"——空集自己红。
+
+**3. `test-agent-preset.mjs` 的「代码滞后」改三态（25/26 → 25/25 或 26/26）**
+
+那条检查原先以 `compared > 0` 为通过条件、以"没有可比较的代码文件"为失败详情，而 `compared` 派生自 `manifest.posture` 里能在 `dsh/preset|host` 找到源文件的名字。packaged 两条通道（bundle / `--direct`）**按设计不平铺 preset 体**，所以 `compared` 恒为 0 ⇒ 稳定 `[FAIL]`。本机已部署 profile 是 flat 形态（`compared=7`），所以 `npm test` 跑不出来 —— 这条噪声只在隔离 profile 上可见，正因如此一直没被发现。
+
+改为三态：`compared === 0` 输出 `[skip]` + 原因（仍是套件内一行，不把整个门禁判 SKIP，因为同一次运行里别的断言都真的比过）。**注意通过条件仍是 `compared > 0` 而非 `lagging.length === 0`** —— 滞后是正常的（代码改动要等下次安装才落盘），做成硬失败会让每个没重装的用户永久飘红。这条我在实现时先写错了一次（把 lagging 变成硬断言，flat profile 立刻 26→25），已改回并在注释里写明。
+
+**4. README 双语记录 Node 前提**
+
+dsh 0.2.2 把 `engines.node` 抬到 `>=24.9.0`（0.2.1 的 `dsh/package.json` 连 `engines` 都没有）。插件自身没有 24.9+ 依赖，所以**没有**动 `package.json` 的 `engines.node`（仍是 `>=22.5`）—— 抬下限属于支持矩阵决策，已登记到 backlog「等用户拍板」。README 两侧各加一句"dsh 0.2.2 起宿主自己把下限抬到 24.9，本插件无此要求"，`--write` 重记双语文档一致记录。
+
+**5. 文档**：新增 0.2.2 评估页（20 行判定表 + 三处高危点读码论证 + 明确不改清单 + 未核实清单 + 复现指引）；`docs/env-vars.md` 增「路径类别名必须绝对化」纪律段；`docs/backlog.md` 增/改 4 条。
+
+### 验证
+
+- **变异验证（两处，都实跑）**：
+  - 把两行 `!!js` 换回裸 `process.env… ?? process.cwd()` ⇒ `check-patch-yaml` **exit 1**，红的正是新加的两条"把相对路径绝对化"断言（`"vault" -> "vault"`），恢复后字节等同。
+  - 把三态块换回旧的二态 `check(..., compared > 0, ...)` ⇒ 在 **packaged** profile（`run022/home-direct`）上重新出现 `[FAIL] 代码文件…`、`25/26`；现行三态在同一 profile 上 `25/25` 且打印 `[skip]`。恢复后字节等同。
+- `check-patch-yaml` **28/28**；`test-agent-preset` 在 flat profile **26/26**（滞后 2/7 只提示）、在 `--direct` profile **25/25**；`check-env-vars` / `check-readme-pair` / `check-doc-*` / `check-bundle-freshness` 全绿；`npm test` **55/55**。
+- `main.js` 已重建（873,715 B，17 embedded sources），`check-bundle-freshness` 逐字节一致。
+
+**没做**：`engines.node` 本身（支持矩阵，待拍板）；`sessionProjections`/事件订阅重构（机会项，已进 backlog 观察区）。
+
 ## 2026-10-18 · 0.8.3 发布：适配 dsh 0.2.1-rc.2、修复侧栏对话、移除侧栏皮肤/性能适配（**已实现**）
 
 **版本**：0.8.2 → **0.8.3**。九处版本声明以 `node scripts/check-version-consistency.mjs --tag 0.8.3` 为准：`package.json` / `package-lock.json`（两处）/ `manifest.json` / `versions.json` / `CHANGELOG.md` / `README.md` / `README.zh.md` / `docs/handoff.md` 与 `docs/memory/design.md` 的 `> 当前版本：` 横幅。

@@ -15,7 +15,7 @@
 ```text
                  system prompt 组装
                  ├─ persona + AGENTS.md + 工具说明（静态）
-                 └─ dsh-math:memory 段（每次组装动态追加）
+                 └─ dsh-math:memory 段（由 ctx.systemPrompt.section 的动态 provider 生成）
                         │
    vault/.deepseek/     │  buildMemorySection()
    ┌──────────────────┐ │  ├─ 五层摘要：profile / topics / records /

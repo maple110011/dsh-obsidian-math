@@ -1,8 +1,7 @@
 // dsh/client-panel/build-client.mjs — 把 React 面板打成 dsh web 的 client.js。
 // 产物形状与 @linxin666/dsh-client-ui-* 一致：
 //   window.__ModuleLoader__.load({ id, factory: (require) => { ... } })
-// 其中 react / react/jsx-runtime / @deepseek-ai/dsh-client-runtime/client 为外部依赖，
-// 由宿主 ModuleLoader 注入。
+// 其中 react / react/jsx-runtime 为外部依赖，由宿主 ModuleLoader 注入。
 import { build } from "esbuild";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -29,7 +28,7 @@ export async function buildClient() {
     bundle: true,
     format: "cjs",
     platform: "browser",
-    external: ["react", "react/jsx-runtime", "@deepseek-ai/dsh-client-runtime/client"],
+    external: ["react", "react/jsx-runtime"],
     write: false,
     jsx: "automatic",
     minify: true,

@@ -404,5 +404,8 @@ export function apply(ctx) {
     }
   };
 
-  ctx.effect(() => ctx.webServer.register({ kind: "prefix", path: "/memory-panel", handler }), "math-memory-panel: /memory-panel routes");
+  // DSH 0.2.2-rc.2 起 WebServer 的命名路由默认 auth: "required"（先要宿主 cookie/Peer）。
+  // 这组路由有自己的边界：只收 loopback、同源检查、可选共享令牌和服务端 root 白名单，
+  // 所以明确声明匿名路由准入，保留“插件自己的鉴权”而不是依赖 DSH 会话语义。
+  ctx.effect(() => ctx.webServer.register({ kind: "prefix", path: "/memory-panel", auth: "anonymous", handler }), "math-memory-panel: /memory-panel routes");
 }
