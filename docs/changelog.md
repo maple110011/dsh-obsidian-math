@@ -8,6 +8,21 @@
 - [`changelog-2026-Q3.md`](changelog-2026-Q3.md) —— 2026-08 ～ 2026-09 的历史分段（只读）
 - 本文件 = **2026-10 起**（最新在上；新条目追加在本索引之后）
 
+## 2026-12-16 · 发布 0.8.4：部署刷新、修复缓存竞态并确认 55/55 门禁（**已实现**）
+
+**发布范围**：0.8.4 收进 29a4c6f（dsh 0.3.0-rc.1 适配）、c42409f（记忆热路径缓存与文献评估）和本次发布前修复，面向用户的变化只写进 `CHANGELOG.md` 的 `[0.8.4]` 段。
+
+### 部署与发布前修复
+
+- **真实部署已刷新**：完全权限恢复后，`node dsh/install.mjs install --direct --force --profile notes-assistant` 先物化 0.8.4 到 `.dsh-math-memory`；`dsh plugin add` 因 `C:\Users\小新air15\.dsh` 指向 `E:\dsh` 的 junction 报 pnpm store/virtual-store 位置不一致。用显式 `--store-dir` 和 `--virtual-store-dir` 的 pnpm add 重新链接后，`node_modules/dsh-math-memory` 与 staging 都是 0.8.4、没有 `ctx.root` 读取，真实预设回归 **26/26**（`session/create` ok、`/memory-panel/state` 200/403）。顶层平铺备份仍滞后，但 bundle 通道不会读取，检查只提示。
+- **同大小改写的缓存竞态**：发布门禁曾出现一次 `section cache: a same-size edit invalidates cached profile text` 失败（重复 `test-memory` 第 3 次可复现），原因是刚写入的文件可能仍处在同一 mtime/ctime 刻度，`mtimeNs:ctimeNs:size` 的 revision 相同。现在 `fileRevision` 对 2 秒内修改的文件每次返回唯一 `racy:*` 令牌，强制读取；2 秒后恢复可命中 revision。另把 `buildMemorySection` 的第 6 参数归一化，旧调用额外传的字符串按未提供缓存处理。修复后连续 **12 次** `test-memory` 全过。
+- **记录更新**：0.8.4 的发布锚点（package/manifest/package-lock/versions.json/README 中英/文档横幅）同步；标题、步骤与摘要见 `docs/release.md`。此前记录里关于 0.8.2 旧部署、部署未刷新的说明已用 2026-12-16 复核补注。
+
+### 验证
+
+- 0.8.4 最终全量 `npm test`：**55/55 gates passed（128.3 秒）**，含 `test-memory` 487/487、真实 dsh 的 preset 26/26、自建 profile 10/10、面板路由 70/70、代理 24/24、认证 8/8。此前的失败均定位并处理：旧部署导致 24/26；时间戳竞态导致 1 条断言的偶发失败。
+- `main.js` 已重建（889,875 字节）；`check-version-consistency --tag 0.8.4`、`check-doc-consistency`、`check-doc-layout` 等在发布前复跑通过。
+
 ## 2026-12-15 · 热路径性能优化与最新 agent memory 文献评估（**已实现**）
 
 **触发**：用户报告 preset 界面仍显示 `cannot get property "root" without inject`，并要求落实上一节性能建议、检索 agent 记忆系统最新文献。性能目标仍是守住“同一合成夹具输出逐字节一致、排序不回归、零模型 token”。
@@ -16,6 +31,8 @@
 
 - 仓库源码自 `29a4c6f` 起已经无 `ctx.root` 读取（只在注释里说明原因），真实 DSH 的 preset 装载回归 26/26、全新自建 profile 10/10 通过。
 - 但本机 `notes-assistant` 的 `.dsh-math-memory` 与 `node_modules/dsh-math-memory` 仍是 2026-11-18 的 0.8.2 旧文件，`note-tools.mjs` 第 61 行仍读取 `ctx.root`；因此 preset 界面显示的是**已部署旧包**的报错，不是当前源码回归。随后尝试用同一安装器离线刷新该 profile，但沙箱拒绝写入工作区外路径（`EPERM`）；申请更宽权限后等待审批超时，部署文件仍未改变。因此**当前界面依旧报旧包的错，源码修复要等用户在本机终端执行** `node dsh/install.mjs install --direct --force --profile notes-assistant` 才生效。该命令不改 vault，也不应改用户配置；不要删除 vault 记忆。
+
+**2026-12-16 复核：已解决。** 完全权限开放后执行同一安装器已物化 0.8.4 staging（`.dsh-math-memory`）；`dsh plugin add` 因 `C:\Users\...\.dsh` 是指向 `E:\dsh` 的 junction 报 `ERR_PNPM_UNEXPECTED_STORE / UNEXPECTED_VIRTUAL_STORE`，最终用 `pnpm --dir <profile> add file:<staging> --store-dir C:\Users\...\.dsh\.pnpm-store --virtual-store-dir C:\Users\...\.dsh\profiles\notes-assistant\node_modules\.pnpm` 完成重链。`node_modules/dsh-math-memory` 与 staging 现为 0.8.4，源代码中实际读取 `ctx.root` 的行数为 0，真实预设回归从 24/26 恢复为 26/26（`GET /memory-panel/state` 200/403）。顶层旧的平铺备份仍是 0.8.2，但 bundle 通道不读取它们；`check` 只给滞后提示。不要用删除 vault 来“修”缓存；旧数据不动。
 
 ### 性能优化
 

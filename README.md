@@ -15,7 +15,7 @@ Most chat assistants forget everything when a conversation ends. This one keeps 
 
 ## Current status
 
-Version **0.8.3**, still a prototype. The "remember, find, correct" loop works end to end. What is still missing is the harder half: helping you build mathematical understanding — knowing where you are stuck, what to practise next, and how to reuse your own techniques. That is what 1.0 means. The current state and open work are kept in [docs/README.md](docs/README.md).
+Version **0.8.4**, still a prototype. The "remember, find, correct" loop works end to end. What is still missing is the harder half: helping you build mathematical understanding — knowing where you are stuck, what to practise next, and how to reuse your own techniques. That is what 1.0 means. The current state and open work are kept in [docs/README.md](docs/README.md).
 
 ## Install
 
@@ -73,7 +73,7 @@ npm run qa        # engine probe (no API cost)
 node scripts/build-obsidian.mjs   # rebuild main.js after changing shared files
 ```
 
-- Version: **0.8.3**
+- Version: **0.8.4**
 
 ## Privacy
 

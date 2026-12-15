@@ -4196,6 +4196,8 @@ check('archive: a real memory card is still archived',
   const memoPath = join(memoCacheInbox, 'same-size.md');
   const memoBody = (word) => ['---', 'status: inbox', 'updated: 2020-01-01', 'title: 缓存测试', '---', '', '## 想法', word + ' token 讨论'].join('\n');
   writeFileSync(memoPath, memoBody('ALPHA'));
+  const older = new Date(Date.now() - 5000);
+  utimesSync(memoPath, older, older);
   const memoCache = { files: new Map(), docFreqKey: '', docFreq: null };
   memoDigest(memoCacheRoot, 2200, 'ALPHA token', recallHelpers, true, memoCache);
   const firstMemoEntry = memoCache.files.get('same-size.md');
@@ -4246,6 +4248,8 @@ check('archive: a real memory card is still archived',
   mkdirSync(join(sectionCacheRoot, '.deepseek', 'memory'), { recursive: true });
   const profileCachePath = join(sectionCacheRoot, '.deepseek', 'memory', 'profile.md');
   writeFileSync(profileCachePath, '# 画像\n\n第一次缓存文本\n', 'utf8');
+  const older = new Date(Date.now() - 5000);
+  utimesSync(profileCachePath, older, older);
   const sectionOpts = { vaultRoot: sectionCacheRoot, sessionsRoot: join(sectionCacheRoot, 'no-sessions'), maxHistoryEntries: 1, maxHistoryChars: 1, cacheTtlMs: 0 };
   const sectionCache = { texts: new Map(), cards: new Map() };
   const sectionOne = buildMemorySection(sectionOpts, 'sid', { sources: [], entries: [] }, undefined, '', sectionCache);

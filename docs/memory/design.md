@@ -1,6 +1,6 @@
 # 记忆系统当前设计（实现规格）
 
-> 当前版本：0.8.3
+> 当前版本：0.8.4
 > （本文件描述**当前**实现；它与 `package.json` 的一致性由 `check-version-consistency.mjs` 守卫）
 >
 > 本文档描述**代码里真实存在**的记忆系统，不是愿景。对应文件：
@@ -207,6 +207,7 @@
 - 缓存：进程内 + `cache/dialogue-index.json`（fingerprint = path|mtime|size 列表），组装时排除当前会话 id。
 - 热路径（2026-12-15）：`MemoryEngine` 首次或切换 vault 时同步扫描日志并建索引；同一 vault 之后最多每 15 秒用 timer 在后台复核来源指纹，`systemPrompt.section` 只读最近已提交快照。该 timer 随插件上下文卸载而清理。
 - 同进程缓存：文本（配置文件、profile、topics、notice、索引文件）与卡片元数据用 `mtimeNs:ctimeNs:size` 的 revision 逐一校验，未变则跳过读取/分词；备忘录按文件 revision 缓存正文、分词、docFreq，`note_recall` 按 `version+size` 缓存解析结果、passage、tokens/tokenSet/tokenFreq，只按当前查询重新打分。每层都仍检查源文件变化，不能把缓存当作内容来源。
+- 竞争窗口（2026-12-16）：最近 2 秒内修改的文件不使用可命中的 revision；`fileRevision` 每次返回唯一 `racy:*` 令牌，强制重读，避免 Windows 的同一时间戳刻度内同大小改写被误判为未改动。缓存消费者只接受对象参数，旧调用多传的字符串仍走原始读取路径。
 - 限制：缓存只在单个插件实例内有效，重启会回退到磁盘索引重建；会话索引的 15 秒后台复核是节流近似，不是事件订阅/投影接口。
 
 ## 8. 生命周期维护（宿主插件）

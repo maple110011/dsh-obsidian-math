@@ -177,5 +177,5 @@
 - **同夹具复测**：预热后 `memorySection.text` 12 次中位 **12.4 ms**（原 116.2 ms），每次读文件 **0** 次（原 94）、`statSync` 95 次（原 120）、`readdirSync` 3 次（原 125）、`existsSync` 1 次（原 10），注入文本仍 9,603 字符并与预热一致。独立的 688 文档排序微基准从 23.98 ms 降到 11.11 ms，前三名/分数一致。`note_recall` 端到端热调用 184.0 ms，原 178.6 ms，**没有观测到可靠改善**；模拟 `listDir` 的逐项 stat 主导端到端成本，不能把微基准收益当端到端结果。
 - **回归**：`test-memory` **487/487**（新增 6 条缓存复用/同大小失效/排序等价断言），仿真 vault QA 探针 8/8 PASS；`main.js` 重建为 889,875 字节。全量 `npm test` **52/55 通过、1 SKIP、2 FAIL**，失败原因与第 3.3 节相同，仍是本机环境边界。
 - **文献评估**：新增 [memory/agent-memory-update-2026-12-15.md](memory/agent-memory-update-2026-12-15.md)，并更新 [memory/references.md](memory/references.md)、backlog 与索引；证据只到摘要级，五条提升方向仍是候选，未实施。
-- **部署刷新未完成**：尝试 `node dsh/install.mjs install --direct --force --profile notes-assistant` 时沙箱拒绝写工作区外文件（`EPERM`），申请更宽权限后超时未获批；`notes-assistant` 仍是 0.8.2 旧包，preset 界面的 `ctx.root` 报错在用户运行该命令前仍会出现。源码没有这个问题。
+- **部署刷新（2026-12-16 复核）**：2026-12-15 尝试时受沙箱限制未成功；2026-12-16 恢复完全权限后已把 `notes-assistant` 更新到 0.8.4（bundle 包与 staging 都包含修复后的 0.8.4，`node_modules` 通过 pnpm 重新链接；真实预设回归 26/26，`session/create` 成功且 `/memory-panel/state` 不再 401）。因此 preset 界面不再应出现旧 `ctx.root` 报错。
 - **仍然开放**：`engines.dsh` 的宽支持范围、`engines.node` 的抬升、`latestUserText` 依赖的 `agent.session.log` 实现字段、真实 Obsidian 窗口人工验收与真实 token E2E，均见第 5 节及当前 backlog。

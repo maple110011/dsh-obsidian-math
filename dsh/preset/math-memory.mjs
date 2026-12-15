@@ -996,9 +996,19 @@ function appendEpisodeIndex(root, stem, title) {
  * rewrite on platforms where that can happen. Missing/unreadable files return
  * "" and are never cache hits.
  */
+// A just-written file can keep the same mtime/ctime tick for a same-size edit
+// and then fool a stat-keyed cache. Treat files touched inside this window as
+// racy and bypass the cache; once the timestamp is stable the revision is used.
+const RACY_FILE_WINDOW_MS = 2000;
+let racyRevisionCounter = 0;
+
 function fileRevision(path) {
   try {
     const st = statSync(path, { bigint: true });
+    const ageMs = Date.now() - Number(st.mtimeNs / 1_000_000n);
+    // A per-call unique token deliberately misses every cache lookup: the file
+    // is read now, and caching resumes once its timestamp leaves the window.
+    if (!(ageMs >= RACY_FILE_WINDOW_MS)) return `racy:${racyRevisionCounter += 1}`;
     return `${st.mtimeNs}:${st.ctimeNs}:${st.size}`;
   } catch {
     return "";
@@ -4740,6 +4750,9 @@ function templateIndexDigest(root, maxChars, cache = undefined) {
  * never duplicated into the "past dialogue" index.
  */
 export function buildMemorySection({ vaultRoot, sessionsRoot, maxHistoryEntries, maxHistoryChars, cacheTtlMs, budgets = BUDGET_TIERS.standard }, currentSessionId, dialogueIndex, auditReport, memoText, cache = undefined) {
+  // Older callers pass an empty string as an ignored sixth argument; only an
+  // actual cache object opts into the revision cache.
+  if (cache === null || typeof cache !== "object") cache = undefined;
   const profile = readMemoryFile(vaultRoot, join(MEMORY_DIR, "memory", "profile.md"), budgets.profile, cache);
   const topics = readMemoryFile(vaultRoot, join(MEMORY_DIR, "memory", "topics", "index.md"), budgets.topics, cache);
   const records = recordIndexDigest(vaultRoot, budgets.records, cache);
